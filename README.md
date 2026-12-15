@@ -18,7 +18,7 @@ All data are public. Every number and figure in the manuscript is produced by th
 | Sampling position along the duct | Abdalla et al. 2017 | GSE72644 |
 | Sampling distance from the tumour | Lau et al. 2023 | GSE211729 |
 
-The notebooks download everything themselves. `GSE161529_sample_sheet.csv` (one row per Pal et al. library, built from the GEO record) must be placed in `data/raw/singlecell/pal2021/` before notebook 07.
+The notebooks download everything themselves. The one file they cannot download is `GSE161529_sample_sheet.csv` (one row per Pal et al. library, built from the GEO record). It is in the main folder of this repository: move it into `data/raw/singlecell/pal2021/` before running notebook 07.
 
 ## Notebooks
 
@@ -49,7 +49,7 @@ Run 09a to 09d before 09, since 09 uses their conclusions to set the depth gate 
 1. Install R (4.5 or later), RStudio and, on Windows, Rtools.
 2. Download this repository (Code, Download ZIP) and unzip it.
 3. Open `NAT_Field_ER.Rproj` in RStudio.
-4. In the Console, run `install.packages("renv")` and then `renv::restore()` to install the package versions recorded in `renv.lock`.
+4. In the Console, run `install.packages("renv")`, then `renv::init(bare = TRUE)`, and then `renv::restore()` to install the package versions recorded in `renv.lock`.
 5. Open each notebook in order and click Knit.
 
 BayesPrism, InstaPrism and copyKAT are installed from their GitHub ZIP files (see the install chunks of notebooks 05 and 08). inferCNV needs Python on the system path (notebook 08).
