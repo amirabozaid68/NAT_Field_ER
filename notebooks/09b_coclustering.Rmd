@@ -1,0 +1,217 @@
+---
+title: "09b Do deep non-malignant LumHR cells group with healthy LumHR cells or with their own tumour?"
+output: html_document
+---
+
+Notebook 09a showed that most non-malignant LumHR calls are low-RNA cells. Five patients keep at least 19 non-malignant LumHR cells with 1,000 genes or more (0029, 0064, 0151, 0173, 0360). Pooled, these deep cells detect ESR1 at the malignant rate (67% against 10% in healthy LumHR) but are not proliferating (MKI67 0.4% against 8.9% in malignant cells).
+
+They are either malignant cells with too few copy-number changes for inferCNV to see, or normal LumHR cells in a hormone-high state. Expression neighbourhoods separate the two. Normal cells of one type resemble each other across people, while malignant cells resemble their own tumour. For each cell we find its 20 nearest neighbours in principal component space, without batch correction (correction would force tumour and healthy cells together), and record the share that are healthy cells from other donors and the share that come from the same tumour library.
+
+Two calibrations. Healthy LumHR cells show how much a normal cell mixes across donors. Fibroblasts and endothelial cells from the same tumour libraries are normal by definition, so they show how far a normal cell from a tumour library can mix with healthy cells despite library effects and tumour-induced changes.
+
+```{r options, include = FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE)
+```
+
+```{r install}
+need <- c("scran", "scater", "BiocNeighbors", "uwot")
+miss <- need[!vapply(need, requireNamespace, logical(1), quietly = TRUE)]
+if (length(miss)) BiocManager::install(miss, ask = FALSE, update = FALSE)
+```
+
+```{r packages}
+library(here)
+library(SingleCellExperiment)
+library(scran)
+library(scater)
+library(BiocNeighbors)
+library(ggplot2)
+library(patchwork)
+library(tidyr)
+library(dplyr)
+
+set.seed(1)
+in_dir   <- here("data/processed/07_pal")
+fig_dir  <- here("figures/Supplementary")
+samples  <- read.csv(here("results/tables/07_pal_samples_used.csv"), colClasses = "character")
+calls    <- read.csv(here("results/tables/08_cnv_calls_cells.csv"), colClasses = c(donor = "character"))
+patients <- c("0029", "0064", "0151", "0173", "0360")
+libs     <- samples |> filter((group == "Healthy" & library_type == "Total") |
+                                (group == "ER+ tumour" & donor %in% patients))
+markers  <- c("ESR1", "PGR", "MYB", "GREB1", "MKI67")
+cap      <- 300
+```
+
+## 1. Collect cells with at least 1,000 genes
+
+LumHR: up to 300 healthy cells per donor, up to 300 malignant cells per patient and every non-malignant cell. Uncertain cells are left out. Stroma: up to 150 fibroblasts and 150 endothelial cells per library.
+
+```{r collect}
+take <- function(idx, n) if (length(idx) > n) sample(idx, n) else idx
+
+load_cells <- function(i, labels) {
+  sce <- readRDS(file.path(in_dir, paste0(libs$stem[i], ".rds")))
+  sce <- sce[, sce$label %in% labels & sce$detected >= 1000]
+  healthy <- libs$group[i] == "Healthy"
+  status <- if (healthy) rep("healthy", ncol(sce)) else if (identical(labels, "LumHR"))
+    calls$call[match(colnames(sce), calls$cell)] else rep("tumour stroma", ncol(sce))
+  keep <- if (identical(labels, "LumHR")) {
+    c(take(which(status %in% c("healthy", "malignant")), cap), which(status == "non-malignant"))
+  } else unlist(lapply(labels, function(l) take(which(sce$label == l), 150)))
+  out <- SingleCellExperiment(list(counts = counts(sce)[, keep]),
+                              colData = DataFrame(library = libs$stem[i], donor = libs$donor[i],
+                                                  status = status[keep], label = sce$label[keep],
+                                                  detected = sce$detected[keep]))
+  rowData(out)$symbol <- rowData(sce)$symbol
+  colnames(out) <- paste(libs$stem[i], colnames(sce)[keep], sep = "_")
+  rm(sce); invisible(gc())
+  out
+}
+
+lum   <- do.call(cbind, lapply(seq_len(nrow(libs)), load_cells, labels = "LumHR"))
+strom <- do.call(cbind, lapply(seq_len(nrow(libs)), load_cells, labels = c("Fibroblast", "Endothelial")))
+table(lum$status, lum$donor)
+table(strom$status, strom$label)
+```
+
+## 2. Neighbourhoods without batch correction
+
+Highly variable genes are chosen within each library so that differences between libraries do not drive the selection. Mitochondrial and ribosomal genes are excluded.
+
+```{r embed}
+embed <- function(sce, k = 20) {
+  sce <- sce[, sce$library %in% names(which(table(sce$library) >= 10))]
+  sce <- logNormCounts(sce)
+  sym <- rowData(sce)$symbol
+  dec <- modelGeneVar(sce, block = sce$library)
+  dec <- dec[!grepl("^MT-|^RP[SL]", sym[match(rownames(dec), rownames(sce))]), ]
+  sce <- runPCA(sce, ncomponents = 30, subset_row = getTopHVGs(dec, n = 2000))
+  sce <- runUMAP(sce, dimred = "PCA")
+  nn  <- findKNN(reducedDim(sce, "PCA"), k = k)$index
+  nb_healthy <- matrix(sce$status[nn] == "healthy", nrow = nrow(nn))
+  nb_donor   <- matrix(sce$donor[nn], nrow = nrow(nn))
+  nb_lib     <- matrix(sce$library[nn], nrow = nrow(nn))
+  sce$frac_healthy_other <- rowMeans(nb_healthy & nb_donor != sce$donor)
+  sce$frac_own_tumour    <- rowMeans(!nb_healthy & nb_lib == sce$library)
+  sce
+}
+lum   <- embed(lum)
+strom <- embed(strom)
+```
+
+## 3. Neighbourhood shares per patient
+
+A cell is called healthy-like when at least half of its neighbours are healthy cells from other donors, and tumour-like when at least half come from its own tumour library.
+
+```{r shares}
+verdict <- function(h, o) ifelse(h >= 0.5, "healthy-like", ifelse(o >= 0.5, "tumour-like", "mixed"))
+
+nb <- bind_rows(
+  as.data.frame(colData(lum)) |> mutate(set = "LumHR"),
+  as.data.frame(colData(strom)) |> mutate(set = "stroma control", status = paste(status, label))
+) |>
+  mutate(cell = c(colnames(lum), colnames(strom)),
+         verdict = verdict(frac_healthy_other, frac_own_tumour))
+
+share_tab <- nb |>
+  mutate(donor = ifelse(grepl("^healthy", status), "healthy donors", donor)) |>
+  group_by(set, status, donor) |>
+  summarise(cells = n(),
+            median_healthy_other = median(frac_healthy_other),
+            median_own_tumour    = median(frac_own_tumour),
+            pct_healthy_like     = round(100 * mean(verdict == "healthy-like"), 1),
+            pct_tumour_like      = round(100 * mean(verdict == "tumour-like"), 1), .groups = "drop")
+share_tab
+
+write.csv(share_tab, here("results/tables/09b_neighbour_shares.csv"), row.names = FALSE)
+write.csv(nb |> filter(set == "LumHR", status == "non-malignant") |>
+            select(cell, library, donor, detected, frac_healthy_other, frac_own_tumour, verdict),
+          here("results/tables/09b_nonmalignant_lumhr_verdicts.csv"), row.names = FALSE)
+```
+
+## 3b. Within the tumour: own malignant cells, or other patients' non-malignant cells?
+
+Tumour-library fibroblasts and endothelial cells, which are normal, also fail to mix with healthy cells, so the healthy-neighbour share cannot separate normal from malignant LumHR here. This section splits the own-library share into own malignant and own non-malignant neighbours, and counts non-malignant neighbours from other patients. Normal cells should mix across patients. A clone of one tumour should not.
+
+```{r within_tumour}
+nn <- findKNN(reducedDim(lum, "PCA"), k = 20)$index
+nb_status <- matrix(lum$status[nn], nrow = nrow(nn))
+nb_donor  <- matrix(lum$donor[nn], nrow = nrow(nn))
+within <- data.frame(donor = lum$donor, status = lum$status,
+                     own_malignant    = rowMeans(nb_status == "malignant" & nb_donor == lum$donor),
+                     own_nonmalignant = rowMeans(nb_status == "non-malignant" & nb_donor == lum$donor),
+                     other_patient_nonmalignant = rowMeans(nb_status == "non-malignant" & nb_donor != lum$donor),
+                     other_patient_malignant    = rowMeans(nb_status == "malignant" & nb_donor != lum$donor)) |>
+  filter(status != "healthy") |>
+  group_by(status, donor) |>
+  summarise(cells = n(), across(own_malignant:other_patient_malignant, ~ round(mean(.x), 2)), .groups = "drop")
+within
+write.csv(within, here("results/tables/09b_within_tumour_neighbours.csv"), row.names = FALSE)
+```
+
+## 4. Hormone genes in healthy-like and tumour-like non-malignant cells
+
+Percentage of cells detecting each gene, per patient. If healthy-like non-malignant cells still detect ESR1 and PGR far above healthy LumHR, the hormone-high state is a candidate field effect. If only tumour-like cells carry it, the signal came from undetected malignant cells.
+
+```{r markers}
+ids <- rownames(lum)[match(markers, rowData(lum)$symbol)]
+pos <- t(as.matrix(counts(lum)[ids, ] > 0))
+colnames(pos) <- markers
+
+detect <- data.frame(donor = lum$donor, status = lum$status,
+                     verdict = verdict(lum$frac_healthy_other, lum$frac_own_tumour), pos) |>
+  mutate(group = case_when(status == "healthy" ~ "healthy LumHR",
+                           status == "malignant" ~ "malignant",
+                           TRUE ~ paste("non-malignant,", verdict)),
+         donor = ifelse(status == "healthy", "healthy donors", donor)) |>
+  pivot_longer(all_of(markers), names_to = "gene", values_to = "pos") |>
+  group_by(donor, group, gene) |>
+  summarise(cells = n(), pct = round(100 * mean(pos), 1), .groups = "drop") |>
+  pivot_wider(names_from = gene, values_from = pct)
+detect
+
+write.csv(detect, here("results/tables/09b_marker_detection_by_verdict.csv"), row.names = FALSE)
+```
+
+## 5. Figure S8: neighbourhoods of non-malignant LumHR cells
+
+```{r figS8, fig.width = 11, fig.height = 8}
+status_cols <- c(healthy = "#4C9A7A", `non-malignant` = "#E0A458", malignant = "#B5455B")
+um <- data.frame(reducedDim(lum, "UMAP"), status = lum$status, donor = lum$donor)
+um <- um[order(um$status == "non-malignant"), ]
+
+pA <- ggplot(um, aes(UMAP1, UMAP2, colour = status)) +
+  geom_point(size = 0.3, alpha = 0.7) +
+  scale_colour_manual(values = status_cols, name = NULL) +
+  guides(colour = guide_legend(override.aes = list(size = 2, alpha = 1))) +
+  labs(title = "LumHR cells by call") + theme_classic(base_size = 9)
+
+pB <- ggplot(um, aes(UMAP1, UMAP2)) +
+  geom_point(data = subset(um, status == "healthy"), colour = "grey85", size = 0.3) +
+  geom_point(data = subset(um, status != "healthy"), aes(colour = donor, shape = status), size = 0.6) +
+  scale_shape_manual(values = c(malignant = 16, `non-malignant` = 17), name = NULL) +
+  labs(title = "Tumour cells by patient (healthy cells in grey)", colour = "Patient") +
+  theme_classic(base_size = 9)
+
+box_dat <- nb |>
+  mutate(group = case_when(set == "stroma control" & grepl("^healthy", status) ~ "healthy stroma",
+                           set == "stroma control" ~ "tumour stroma",
+                           TRUE ~ paste(status, "LumHR")),
+         group = factor(group, levels = c("healthy LumHR", "non-malignant LumHR", "malignant LumHR",
+                                          "healthy stroma", "tumour stroma")),
+         donor = ifelse(grepl("^healthy", group), "healthy", donor))
+
+pC <- ggplot(box_dat, aes(group, frac_healthy_other)) +
+  geom_boxplot(outlier.shape = NA, fill = "grey95", linewidth = 0.3) +
+  geom_jitter(data = subset(box_dat, group %in% c("non-malignant LumHR", "tumour stroma")),
+              aes(colour = donor), width = 0.2, height = 0.02, size = 0.4, alpha = 0.6) +
+  geom_hline(yintercept = 0.5, linetype = "dashed", linewidth = 0.3) +
+  labs(x = NULL, y = "Neighbours that are healthy cells\nfrom other donors (share of 20)",
+       colour = "Patient", title = "Mixing with healthy cells") +
+  theme_classic(base_size = 9) + theme(axis.text.x = element_text(angle = 30, hjust = 1))
+
+p <- (pA | pB) / pC + plot_annotation(tag_levels = "A")
+p
+ggsave(file.path(fig_dir, "S8_nonmalignant_lumhr_neighbourhoods.png"), p, width = 11, height = 8, dpi = 600)
+ggsave(file.path(fig_dir, "S8_nonmalignant_lumhr_neighbourhoods.pdf"), p, width = 11, height = 8)
+```

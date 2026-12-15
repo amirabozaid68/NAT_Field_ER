@@ -1,0 +1,14 @@
+{
+  "title": "NAT_Field_ER: code for separating cell composition from cell-intrinsic state in tissue adjacent to ER+ breast cancer",
+  "upload_type": "software",
+  "description": "R Markdown notebooks that reproduce every analysis, table and figure of the study 'Separating cell composition from cell-intrinsic state in histologically normal tissue adjacent to oestrogen receptor-positive breast cancer'. Bulk deconvolution of GTEx healthy breast and TCGA-BRCA tumour-adjacent tissue, copy-number-checked single-cell analysis of non-malignant hormone-sensing luminal cells in ER+ tumours (GSE161529, GSE176078), a content-normalised bulk read-out, and two sampling-position datasets (GSE72644, GSE211729). All input data are public.",
+  "creators": [
+    {
+      "name": "Abozaid, Amira",
+      "affiliation": "Egypt-Japan University of Science and Technology (E-JUST), Alexandria, Egypt"
+    }
+  ],
+  "license": "MIT",
+  "keywords": ["breast cancer", "tumour-adjacent normal tissue", "single-cell RNA-seq", "deconvolution", "oestrogen receptor"],
+  "access_right": "open"
+}

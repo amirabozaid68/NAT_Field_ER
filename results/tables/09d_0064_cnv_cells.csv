@@ -1,0 +1,4 @@
+"group","cells","median_score","median_cor","pct_above_both","pct_above_cor"
+"Holdout",602,0.000902,0,0,1.2
+"Malignant",439,0.00368,0.739,99.5,100
+"NonMalignant",356,0.00134,0.29,1.4,34.3

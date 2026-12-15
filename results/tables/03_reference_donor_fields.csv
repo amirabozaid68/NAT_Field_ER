@@ -1,0 +1,51 @@
+"dataset","donor_id","procedure_group","reported_diseases","donor_menopausal_status","age_group","tissue_location","cells","Pool","Group","donor_age","Age_bin","Sample Ischemic Time (mins)","RIN score from Frozen tissue Aliquot","family_history_breast_cancer","tyrer_cuzick_lifetime_risk","donor_BMI_at_collection"
+"hbca_snrna","P01","Cancer Mastectomy","breast cancer","postmenopausal","old","contra","3220",NA,NA,NA,NA,NA,NA,NA,NA,NA
+"hbca_snrna","P08","Cancer Mastectomy","breast cancer","postmenopausal","old","contra","156",NA,NA,NA,NA,NA,NA,NA,NA,NA
+"hbca_snrna","P10","Cancer Mastectomy","breast cancer","premenopausal","young","contra","1430",NA,NA,NA,NA,NA,NA,NA,NA,NA
+"hbca_snrna","P12","Reduction Mammoplasty","none","unknown","young","both","1287",NA,NA,NA,NA,NA,NA,NA,NA,NA
+"hbca_snrna","P17","Prophylatic Mastectomy","none","premenopausal","unknown","both","4365",NA,NA,NA,NA,NA,NA,NA,NA,NA
+"hbca_snrna","P18","Reduction Mammoplasty","none","premenopausal","young","both","3763",NA,NA,NA,NA,NA,NA,NA,NA,NA
+"hbca_snrna","P19","Reduction Mammoplasty","none","premenopausal","young","both","1818",NA,NA,NA,NA,NA,NA,NA,NA,NA
+"hbca_snrna","P20","Reduction Mammoplasty","none","postmenopausal","young","rm","3950",NA,NA,NA,NA,NA,NA,NA,NA,NA
+"hbca_snrna","P22","Cancer Mastectomy","breast cancer","premenopausal","young","contra","5610",NA,NA,NA,NA,NA,NA,NA,NA,NA
+"hbca_snrna","P23","Cancer Mastectomy","breast cancer","premenopausal","young","contra","11515",NA,NA,NA,NA,NA,NA,NA,NA,NA
+"hbca_snrna","P24","Reduction Mammoplasty","none","unknown","unknown","rm","7131",NA,NA,NA,NA,NA,NA,NA,NA,NA
+"hbca_snrna","P37","Cancer Mastectomy","breast cancer","postmenopausal","old","contra","3311",NA,NA,NA,NA,NA,NA,NA,NA,NA
+"hbca_snrna","P38","Reduction Mammoplasty","none","postmenopausal","old","left","5123",NA,NA,NA,NA,NA,NA,NA,NA,NA
+"hbca_snrna","P38","Reduction Mammoplasty","none","postmenopausal","old","right","9475",NA,NA,NA,NA,NA,NA,NA,NA,NA
+"hbca_snrna","P39","Reduction Mammoplasty","none","premenopausal","young","left","13096",NA,NA,NA,NA,NA,NA,NA,NA,NA
+"hbca_snrna","P39","Reduction Mammoplasty","none","premenopausal","young","right","7161",NA,NA,NA,NA,NA,NA,NA,NA,NA
+"hbca_snrna","P40","Reduction Mammoplasty","none","premenopausal","young","left","4498",NA,NA,NA,NA,NA,NA,NA,NA,NA
+"hbca_snrna","P40","Reduction Mammoplasty","none","premenopausal","young","right","5398",NA,NA,NA,NA,NA,NA,NA,NA,NA
+"hbca_snrna","P41","Reduction Mammoplasty","none","premenopausal","young","left","4356",NA,NA,NA,NA,NA,NA,NA,NA,NA
+"hbca_snrna","P41","Reduction Mammoplasty","none","premenopausal","young","right","5511",NA,NA,NA,NA,NA,NA,NA,NA,NA
+"hbca_snrna","P59","Reduction Mammoplasty","none","postmenopausal","old","right","4034",NA,NA,NA,NA,NA,NA,NA,NA,NA
+"hbca_snrna","P133","Prophylatic Mastectomy","breast cancer","unknown","old","contra","2177",NA,NA,NA,NA,NA,NA,NA,NA,NA
+"hbca_snrna","P134","Reduction Mammoplasty","none","unknown","young","both","5109",NA,NA,NA,NA,NA,NA,NA,NA,NA
+"hbca_snrna","P135","NA","none","unknown","unknown","rm","3852",NA,NA,NA,NA,NA,NA,NA,NA,NA
+"ktb_snrna","pooled [EH1906-01B,UHB1911-12B,UHB1911-12D,UHB2009-18D,UHB1908-22B]",NA,"none","unknown",NA,NA,"1575","Pool7","BRCA2+",">18 years",NA,NA,NA,NA,NA,NA
+"ktb_snrna","pooled [K107181,K109128,K107888,K107530,K107996]",NA,"[pooled [breast cancer,unknown]]","pooled [premenopausal,postmenopausal,premenopausal,postmenopausal,premenopausal]",NA,NA,"1490","Pool23","Hispanic White","pooled [51 years,57 years,28 years,63 years,36 years]",NA,NA,NA,NA,NA,NA
+"ktb_snrna","pooled [K107238,K108019,K107957,K107889,K108056]",NA,"none","premenopausal",NA,NA,"4417","Pool9","White American","pooled [34 years,27 years,26 years,24 years,34 years]",NA,NA,NA,NA,NA,NA
+"ktb_snrna","pooled [K107913,K107878,K107919,K107524,K107539]",NA,"none","postmenopausal",NA,NA,"2909","Pool1","Ashkenazi Jewish","pooled [55 years,59 years,67 years,65 years,52 years]",NA,NA,NA,NA,NA,NA
+"ktb_snrna","pooled [K108015,K108070,K108029,K108030,K108111]",NA,"none","pooled [postmenopausal,postmenopausal,premenopausal,premenopausal,premenopausal]",NA,NA,"5515","Pool4","Ashkenazi Jewish","pooled [57 years,63 years,40 years,34 years,30 years]",NA,NA,NA,NA,NA,NA
+"ktb_snrna","pooled [K108288,K109007,K108952,K109065,K107976]",NA,"none","pooled [premenopausal,premenopausal,premenopausal,premenopausal,postmenopausal]",NA,NA,"4228","Pool13","Indigenous American","pooled [35 years,33 years,28 years,50 years,63 years]",NA,NA,NA,NA,NA,NA
+"ktb_snrna","pooled [K108290,K108033,K108946,K108250,K108283]",NA,"none","pooled [premenopausal,premenopausal,premenopausal,postmenopausal,premenopausal]",NA,NA,"3408","Pool11","White American","pooled [25 years,45 years,30 years,69 years,25 years]",NA,NA,NA,NA,NA,NA
+"ktb_snrna","pooled [K108343,K108563,K107894,K108949,K109089]",NA,"[pooled [unknown,ovarian cancer,unknown]]","pooled [premenopausal,premenopausal,premenopausal,postmenopausal,premenopausal]",NA,NA,"6347","Pool14","Indigenous American","pooled [46 years,18 years,55 years,54 years,24 years]",NA,NA,NA,NA,NA,NA
+"ktb_snrna","pooled [K108420,K108535,K108346,K108493,K108480,K108495]",NA,"none","pooled [postmenopausal,premenopausal,premenopausal,postmenopausal,postmenopausal,postmenopausal]",NA,NA,"1193","Pool5","Ashkenazi Jewish","pooled [60 years,51 years,53 years,56 years,57 years,58 years]",NA,NA,NA,NA,NA,NA
+"ktb_snrna","pooled [K108436,K109044,K109033,K108225,K108562]",NA,"none","premenopausal",NA,NA,"2626","Pool25","Hispanic White","pooled [36 years,26 years,29 years,38 years,48 years]",NA,NA,NA,NA,NA,NA
+"ktb_snrna","pooled [K108454,K108310,K108354,K107952,K108324]",NA,"[pooled [unknown,leukemia,unknown]]","premenopausal",NA,NA,"2037","Pool15","Asian American","pooled [37 years,44 years,57 years,31 years,42 years]",NA,NA,NA,NA,NA,NA
+"ktb_snrna","pooled [K108959,K108950,K108983,K108955,K108978]",NA,"none","pooled [postmenopausal,unknown,premenopausal,postmenopausal,premenopausal]",NA,NA,"4644","Pool12","White American","pooled [65 years,42 years,22 years,67 years,39 years]",NA,NA,NA,NA,NA,NA
+"ktb_snrna","pooled [K109077,K109039,K109020,K109066,K108988,K109086]",NA,"[pooled [unknown,lymphoma,unknown]]","pooled [premenopausal,postmenopausal,postmenopausal,premenopausal,postmenopausal,postmenopausal]",NA,NA,"4342","Pool6","Ashkenazi Jewish","pooled [27 years,54 years,>89 years,38 years,75 years,62 years]",NA,NA,NA,NA,NA,NA
+"ktb_snrna","pooled [K109098,K109064,K108587,K108957,K108589]",NA,"none","pooled [premenopausal,premenopausal,premenopausal,postmenopausal,postmenopausal]",NA,NA,"1141","Pool17","Asian American","pooled [43 years,43 years,24 years,50 years,51 years]",NA,NA,NA,NA,NA,NA
+"ktb_snrna","pooled [K109108,K109090,K109122,K109100]",NA,"[pooled [unknown,skin cancer,unknown]]","premenopausal",NA,NA,"800","Pool3","White American",">18 years",NA,NA,NA,NA,NA,NA
+"ktb_snrna","pooled [UHB1911-19B,UH2105-21B,UH2010-16B,UH2010-26,UHB1911-19D,BRCA1_IU_north]",NA,"none","unknown",NA,NA,"4695","Pool8","BRCA1+",">18 years",NA,NA,NA,NA,NA,NA
+"gtex_snrna","GTEX-1CAMS",NA,NA,NA,NA,NA,"2324",NA,NA,NA,"21-40","415","6.8",NA,NA,NA
+"gtex_snrna","GTEX-1MCC2",NA,NA,NA,NA,NA,"1456",NA,NA,NA,"21-40","271","7.5",NA,NA,NA
+"gtex_snrna","GTEX-1R9PN",NA,NA,NA,NA,NA,"5990",NA,NA,NA,"41-50","387","5.7",NA,NA,NA
+"ktb_scrna","D1",NA,NA,NA,NA,NA,"2303",NA,NA,NA,NA,NA,NA,"unknown","10.7","24.5"
+"ktb_scrna","D2",NA,NA,NA,NA,NA,"864",NA,NA,NA,NA,NA,NA,"True","15.9","24.9"
+"ktb_scrna","D3",NA,NA,NA,NA,NA,"2517",NA,NA,NA,NA,NA,NA,"True","27.4","29"
+"ktb_scrna","D4",NA,NA,NA,NA,NA,"1771",NA,NA,NA,NA,NA,NA,"False","11.3","27.8"
+"ktb_scrna","D5",NA,NA,NA,NA,NA,"2244",NA,NA,NA,NA,NA,NA,"True","34.3","35.4"
+"ktb_scrna","D11",NA,NA,NA,NA,NA,"7454",NA,NA,NA,NA,NA,NA,"True","13","25.6"
+"ktb_scrna","pooled [D9,D7,D8,D10,D6]",NA,NA,NA,NA,NA,"14543",NA,NA,NA,NA,NA,NA,"pooled [unknown,False,False,False,True]","pooled [12,14.8,8.8,14.3,20.1]","NaN"

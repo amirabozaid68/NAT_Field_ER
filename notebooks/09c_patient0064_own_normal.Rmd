@@ -1,0 +1,212 @@
+---
+title: "09c Patient 0064: do the non-malignant tumour LumHR cells match the same woman's normal breast?"
+output: html_document
+---
+
+Notebook 09b showed that deep non-malignant LumHR cells never neighbour their own malignant cells, and are PR-high and non-proliferating. It could not compare them with healthy donors, because every cell from a tumour library, normal stroma included, separates from healthy donors' cells.
+
+Patient 0064 removes that problem. Pal et al. deposited normal breast tissue from the same woman (N-MH0064-Total and N-MH0064-Epi, premenopausal) next to her tumour (ER-MH0064-T), and notebook 07 left these normal libraries out. Same genome, same hormones, same day. The test:
+
+- Tumour-library fibroblasts and endothelial cells against her own normal fibroblasts and endothelial cells show how far the library effect alone separates normal cells from one woman.
+- The tumour's non-malignant LumHR cells against her own normal LumHR cells then show whether anything beyond that library effect separates them.
+- PGR and ESR1 detection in her own normal LumHR tells whether the hormone-high state is systemic (also in her normal breast) or local to the tumour.
+
+```{r options, include = FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE)
+```
+
+```{r packages}
+library(here)
+library(SingleCellExperiment)
+library(scuttle)
+library(scDblFinder)
+library(SingleR)
+library(scran)
+library(scater)
+library(BiocNeighbors)
+library(Matrix)
+library(ggplot2)
+library(patchwork)
+library(tidyr)
+library(dplyr)
+
+set.seed(1)
+pal_dir <- here("data/raw/singlecell/pal2021")
+out_dir <- here("data/processed/07_pal")
+fig_dir <- here("figures/Supplementary")
+samples <- read.csv(here("results/tables/07_pal_samples_used.csv"), colClasses = "character")
+calls   <- read.csv(here("results/tables/08_cnv_calls_cells.csv"), colClasses = c(donor = "character"))
+sheet   <- read.csv(file.path(pal_dir, "GSE161529_sample_sheet.csv"), colClasses = "character")
+own     <- sheet |> filter(stem %in% c("N-MH0064-Total", "N-MH0064-Epi"))
+own
+```
+
+## 1. Download and process the two normal libraries of patient 0064
+
+Same steps and thresholds as notebook 07: per-library MAD quality control, scDblFinder, SingleR trained on the HBCA reference.
+
+```{r download}
+options(timeout = 3600)
+geo_get <- function(url, dest) {
+  if (file.exists(dest) && file.size(dest) > 0) return(invisible(TRUE))
+  tmp <- paste0(dest, ".part")
+  ok <- tryCatch(download.file(url, tmp, mode = "wb", quiet = TRUE) == 0, error = function(e) FALSE)
+  if (ok) file.rename(tmp, dest) else { unlink(tmp); message("FAILED: ", basename(dest)) }
+  invisible(ok)
+}
+for (i in seq_len(nrow(own))) for (kind in c("matrix.mtx.gz", "barcodes.tsv.gz")) {
+  f <- paste0(own$gsm[i], "_", own$stem[i], "-", kind)
+  geo_get(paste0("https://ftp.ncbi.nlm.nih.gov/geo/samples/", substr(own$gsm[i], 1, 7), "nnn/",
+                 own$gsm[i], "/suppl/", f), file.path(pal_dir, f))
+}
+```
+
+```{r process}
+features <- read.delim(file.path(pal_dir, "GSE161529_features.tsv.gz"), header = FALSE)
+features$id <- sub("\\..*$", "", features$V1)
+symbol <- setNames(features$V2, features$id)
+todo <- own$stem[!file.exists(file.path(out_dir, paste0(own$stem, ".rds")))]
+
+if (length(todo)) {
+  ref <- readRDS(here("data/processed/04_ref_hbca_snrna.rds"))
+  idx <- unlist(lapply(split(seq_len(ncol(ref)), ref$cell_type), function(i)
+    if (length(i) > 2000) sample(i, 2000) else i))
+  ref <- logNormCounts(ref[intersect(rownames(ref), features$id), idx])
+  trained <- trainSingleR(ref, labels = ref$cell_type, de.method = "wilcox", de.n = 50, aggr.ref = TRUE)
+  ref_genes <- rownames(ref)
+  rm(ref); invisible(gc())
+
+  for (s in todo) {
+    r <- own[own$stem == s, ]
+    base <- file.path(pal_dir, paste0(r$gsm, "_", s))
+    m <- as(readMM(paste0(base, "-matrix.mtx.gz")), "CsparseMatrix")
+    rownames(m) <- features$id
+    colnames(m) <- paste(s, readLines(gzfile(paste0(base, "-barcodes.tsv.gz"))), sep = "_")
+    sce <- SingleCellExperiment(list(counts = m[!duplicated(rownames(m)), ]))
+    qc <- perCellQCMetrics(sce, subsets = list(mito = grepl("^MT-", symbol[rownames(sce)])))
+    drop <- isOutlier(qc$sum, log = TRUE, type = "lower", nmads = 3) |
+      isOutlier(qc$detected, log = TRUE, type = "lower", nmads = 3) | qc$detected < 200 |
+      isOutlier(qc$subsets_mito_percent, type = "higher", nmads = 3) | qc$subsets_mito_percent > 25
+    sce <- sce[, !drop]
+    colData(sce) <- cbind(colData(sce), qc[!drop, c("sum", "detected", "subsets_mito_percent")])
+    sce <- scDblFinder(sce, verbose = FALSE)
+    sce <- logNormCounts(sce[, sce$scDblFinder.class == "singlet"])
+    pred <- classifySingleR(sce[ref_genes, ], trained)
+    sce$label <- ifelse(is.na(pred$pruned.labels), "Unassigned", pred$pruned.labels)
+    rowData(sce)$symbol <- symbol[rownames(sce)]
+    saveRDS(sce, file.path(out_dir, paste0(s, ".rds")))
+    message(s); print(table(sce$label))
+    rm(sce, m); invisible(gc())
+  }
+}
+```
+
+## 2. Collect cells with at least 1,000 genes
+
+```{r collect}
+grab <- function(stem, labels, cap) {
+  sce <- readRDS(file.path(out_dir, paste0(stem, ".rds")))
+  sce <- sce[, sce$label %in% labels & sce$detected >= 1000]
+  keep <- unlist(lapply(split(seq_len(ncol(sce)), sce$label), function(i)
+    if (length(i) > cap) sample(i, cap) else i))
+  SingleCellExperiment(list(counts = counts(sce)[, keep]),
+                       colData = DataFrame(library = stem, label = sce$label[keep],
+                                           detected = sce$detected[keep]),
+                       rowData = DataFrame(symbol = rowData(sce)$symbol))
+}
+healthy_libs <- samples$stem[samples$group == "Healthy" & samples$library_type == "Total"]
+
+build <- function(labels, cap, tumour_status) {
+  tum <- grab("ER-MH0064-T", labels, Inf)
+  tum$status <- tumour_status(tum)
+  tum <- tum[, !is.na(tum$status)]
+  own_sce <- do.call(cbind, lapply(own$stem, grab, labels = labels, cap = Inf))
+  own_sce$status <- "own normal"
+  hl <- do.call(cbind, lapply(healthy_libs, grab, labels = labels, cap = cap))
+  hl$status <- "other healthy donors"
+  cbind(tum, own_sce, hl)
+}
+
+lum <- build("LumHR", 300, function(x) {
+  cl <- calls$call[match(colnames(x), calls$cell)]
+  ifelse(cl %in% c("malignant", "non-malignant"), paste("tumour", cl), NA)
+})
+strom <- build(c("Fibroblast", "Endothelial"), 150, function(x) rep("tumour stroma", ncol(x)))
+strom$status[strom$status == "own normal"] <- "own normal stroma"
+
+table(lum$status, lum$library)
+table(strom$status, strom$label)
+```
+
+## 3. Neighbourhoods
+
+No batch correction. Highly variable genes are chosen within each library, without mitochondrial and ribosomal genes.
+
+```{r embed}
+embed <- function(sce, k = 20) {
+  sce <- sce[, sce$library %in% names(which(table(sce$library) >= 10))]
+  sce <- logNormCounts(sce)
+  dec <- modelGeneVar(sce, block = sce$library)
+  dec <- dec[!grepl("^MT-|^RP[SL]", rowData(sce)$symbol[match(rownames(dec), rownames(sce))]), ]
+  sce <- runPCA(sce, ncomponents = 30, subset_row = getTopHVGs(dec, n = 2000))
+  sce <- runUMAP(sce, dimred = "PCA")
+  nn  <- findKNN(reducedDim(sce, "PCA"), k = k)$index
+  nb  <- matrix(sce$status[nn], nrow = nrow(nn))
+  shares <- sapply(sort(unique(sce$status)), function(s) rowMeans(nb == s))
+  metadata(sce)$shares <- data.frame(status = sce$status, shares, check.names = FALSE)
+  sce
+}
+lum   <- embed(lum)
+strom <- embed(strom)
+
+neighbour_table <- function(sce) metadata(sce)$shares |>
+  group_by(status) |> summarise(across(everything(), ~ round(mean(.x), 2)), cells = n())
+
+nb_lum   <- neighbour_table(lum)
+nb_strom <- neighbour_table(strom)
+nb_lum
+nb_strom
+write.csv(bind_rows(nb_lum |> mutate(set = "LumHR"), nb_strom |> mutate(set = "stroma")),
+          here("results/tables/09c_0064_neighbour_shares.csv"), row.names = FALSE)
+```
+
+## 4. Hormone genes: own normal breast against the tumour's non-malignant cells
+
+```{r markers}
+genes <- c("ESR1", "PGR", "MYB", "GREB1", "AREG", "TFF1", "MKI67")
+ids <- rownames(lum)[match(genes, rowData(lum)$symbol)]
+pos <- t(as.matrix(counts(lum)[ids, ] > 0)); colnames(pos) <- genes
+detect <- data.frame(status = lum$status, pos) |>
+  group_by(status) |>
+  summarise(cells = n(), across(all_of(genes), ~ round(100 * mean(.x), 1)))
+detect
+write.csv(detect, here("results/tables/09c_0064_marker_detection.csv"), row.names = FALSE)
+```
+
+## 5. Figure S9: patient 0064 against her own normal breast
+
+The tumour library of patient 0064 holds fewer than 10 fibroblasts and endothelial cells with 1,000 genes or more, so the stroma calibration could not run and is not shown.
+
+```{r figS9, fig.width = 11, fig.height = 4.5}
+cols <- c(`own normal` = "#4C9A7A", `other healthy donors` = "grey80",
+          `tumour non-malignant` = "#E0A458", `tumour malignant` = "#B5455B")
+d <- data.frame(reducedDim(lum, "UMAP"), status = lum$status)
+d <- d[order(d$status != "other healthy donors"), ]
+pA <- ggplot(d, aes(UMAP1, UMAP2, colour = status)) + geom_point(size = 0.4) +
+  scale_colour_manual(values = cols, name = NULL) +
+  guides(colour = guide_legend(override.aes = list(size = 2))) +
+  labs(title = "LumHR cells, patient 0064 and healthy donors") + theme_classic(base_size = 9)
+
+pB <- detect |>
+  pivot_longer(all_of(c("ESR1", "PGR", "MYB", "GREB1")), names_to = "gene", values_to = "pct") |>
+  mutate(status = factor(status, levels = names(cols))) |>
+  ggplot(aes(gene, pct, fill = status)) + geom_col(position = position_dodge(0.85), width = 0.8) +
+  scale_fill_manual(values = cols, name = NULL) +
+  labs(x = NULL, y = "Cells detecting the gene (%)", title = "Hormone genes") +
+  theme_classic(base_size = 9)
+
+p <- (pA | pB) + plot_layout(widths = c(1.2, 1)) + plot_annotation(tag_levels = "A")
+p
+ggsave(file.path(fig_dir, "S9_patient0064_own_normal.png"), p, width = 11, height = 4.5, dpi = 600)
+ggsave(file.path(fig_dir, "S9_patient0064_own_normal.pdf"), p, width = 11, height = 4.5)
+```

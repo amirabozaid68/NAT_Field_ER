@@ -1,0 +1,11 @@
+"status","donor","cells","own_malignant","own_nonmalignant","other_patient_nonmalignant","other_patient_malignant"
+"malignant","0029",600,1,0,0,0
+"malignant","0064",45,0.92,0.04,0.02,0.03
+"malignant","0151",300,0.99,0,0,0
+"malignant","0173",300,1,0,0,0
+"malignant","0360",300,1,0,0,0
+"non-malignant","0029",19,0.26,0.22,0.46,0.05
+"non-malignant","0064",356,0,0.99,0,0
+"non-malignant","0151",109,0.01,0.87,0.09,0.02
+"non-malignant","0173",77,0,0.77,0.22,0
+"non-malignant","0360",159,0,0.91,0.09,0

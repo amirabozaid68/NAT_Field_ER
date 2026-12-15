@@ -1,0 +1,17 @@
+"cell","gene","healthy_median","tumour_median","difference"
+"LumHR, non-malignant","ESR1",3.74,8.4,4.67
+"LumHR, non-malignant","PGR",4.32,8.34,4.02
+"LumHR, non-malignant","MYB",2.98,7.07,4.1
+"LumHR, non-malignant","GREB1",3.95,6.45,2.51
+"T cell","ESR1",1.98,1.98,0
+"T cell","PGR",1.98,1.98,0
+"T cell","MYB",2.97,2.52,-0.45
+"T cell","GREB1",1.98,1.98,0
+"Endothelial","ESR1",-0.11,-0.26,-0.15
+"Endothelial","PGR",-0.26,-0.26,0
+"Endothelial","MYB",-0.26,-0.26,0
+"Endothelial","GREB1",-0.26,-0.26,0
+"T cell, no decontX","ESR1",1.64,2.84,1.19
+"T cell, no decontX","PGR",1.64,1.91,0.27
+"T cell, no decontX","MYB",2.76,3.36,0.6
+"T cell, no decontX","GREB1",2.28,2.52,0.23

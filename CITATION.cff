@@ -1,0 +1,17 @@
+cff-version: 1.2.0
+message: "If you use this code, please cite it as below."
+title: "NAT_Field_ER: code for separating cell composition from cell-intrinsic state in tissue adjacent to ER+ breast cancer"
+authors:
+  - family-names: Abozaid
+    given-names: Amira
+    affiliation: "Egypt-Japan University of Science and Technology (E-JUST), Alexandria, Egypt"
+version: 1.0.0
+date-released: 2026-12-15
+license: MIT
+repository-code: "https://github.com/amirabozaid68/NAT_Field_ER"
+keywords:
+  - breast cancer
+  - tumour-adjacent normal tissue
+  - single-cell RNA-seq
+  - deconvolution
+  - oestrogen receptor

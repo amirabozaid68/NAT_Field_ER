@@ -1,0 +1,4 @@
+"condition","patients","median_genes_per_cell"
+"Healthy",12,2064.25
+"Malignant",11,1495
+"Non-malignant",11,437.5

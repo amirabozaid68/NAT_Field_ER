@@ -1,0 +1,4 @@
+"group","source","n_samples","n_paired"
+"Healthy","GTEx",174,NA
+"NAT","TCGA",77,77
+"Tumour","TCGA",794,77

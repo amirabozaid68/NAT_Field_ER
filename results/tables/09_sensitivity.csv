@@ -1,0 +1,5 @@
+"analysis","healthy","non_malignant","de_genes_fdr05","cor_logFC_with_main","ESR1","PGR"
+"Main (decontX, >= 1000 genes, healthy Total)",12,4,3768,1,4.75,4.12
+"Without decontX",12,4,4477,0.98,4.87,4.22
+"Healthy Total and Epithelial libraries",22,4,4277,0.99,4.75,4.22
+"Postmenopausal healthy donors only",5,4,2602,0.96,4.36,4.37

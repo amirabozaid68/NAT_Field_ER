@@ -1,0 +1,47 @@
+"dataset","donor_id","development_stage","self_reported_ethnicity","cells"
+"hbca_snrna","P01","adult stage","European American",3220
+"hbca_snrna","P08","adult stage","European American",156
+"hbca_snrna","P10","prime adult stage","European American",1430
+"hbca_snrna","P12","prime adult stage","European American",1287
+"hbca_snrna","P17","adult stage","unknown",4365
+"hbca_snrna","P18","prime adult stage","European American",3763
+"hbca_snrna","P19","prime adult stage","European American",1818
+"hbca_snrna","P20","prime adult stage","unknown",3950
+"hbca_snrna","P22","prime adult stage","European American",5610
+"hbca_snrna","P23","prime adult stage","European American",11515
+"hbca_snrna","P24","adult stage","unknown",7131
+"hbca_snrna","P37","adult stage","European American",3311
+"hbca_snrna","P38","adult stage","European American",14598
+"hbca_snrna","P39","prime adult stage","African American",20257
+"hbca_snrna","P40","prime adult stage","African American",9896
+"hbca_snrna","P41","prime adult stage","African American",9867
+"hbca_snrna","P59","adult stage","Hispanic or Latin",4034
+"hbca_snrna","P133","adult stage","European American",2177
+"hbca_snrna","P134","adult stage","unknown",5109
+"hbca_snrna","P135","adult stage","unknown",3852
+"ktb_snrna","pooled [EH1906-01B,UHB1911-12B,UHB1911-12D,UHB2009-18D,UHB1908-22B]","adult stage","unknown",1575
+"ktb_snrna","pooled [K107181,K109128,K107888,K107530,K107996]","adult stage","European American",1490
+"ktb_snrna","pooled [K107238,K108019,K107957,K107889,K108056]","adult stage","European American",4417
+"ktb_snrna","pooled [K107913,K107878,K107919,K107524,K107539]","adult stage","European American",2909
+"ktb_snrna","pooled [K108015,K108070,K108029,K108030,K108111]","adult stage","European American",5515
+"ktb_snrna","pooled [K108288,K109007,K108952,K109065,K107976]","adult stage","Native American",4228
+"ktb_snrna","pooled [K108290,K108033,K108946,K108250,K108283]","adult stage","European American",3408
+"ktb_snrna","pooled [K108343,K108563,K107894,K108949,K109089]","adult stage","unknown",6347
+"ktb_snrna","pooled [K108420,K108535,K108346,K108493,K108480,K108495]","adult stage","European American",1193
+"ktb_snrna","pooled [K108436,K109044,K109033,K108225,K108562]","adult stage","European American",2626
+"ktb_snrna","pooled [K108454,K108310,K108354,K107952,K108324]","adult stage","Japanese",2037
+"ktb_snrna","pooled [K108959,K108950,K108983,K108955,K108978]","adult stage","European American",4644
+"ktb_snrna","pooled [K109077,K109039,K109020,K109066,K108988,K109086]","adult stage","European American",4342
+"ktb_snrna","pooled [K109098,K109064,K108587,K108957,K108589]","adult stage","Asian",1141
+"ktb_snrna","pooled [K109108,K109090,K109122,K109100]","adult stage","unknown",800
+"ktb_snrna","pooled [UHB1911-19B,UH2105-21B,UH2010-16B,UH2010-26,UHB1911-19D,BRCA1_IU_north]","adult stage","unknown",4695
+"gtex_snrna","GTEX-1CAMS","fifth decade stage","unknown",2324
+"gtex_snrna","GTEX-1MCC2","fourth decade stage","unknown",1456
+"gtex_snrna","GTEX-1R9PN","fifth decade stage","unknown",5990
+"ktb_scrna","D1","35-year-old stage","European American",2303
+"ktb_scrna","D2","60-year-old stage","European American",864
+"ktb_scrna","D3","44-year-old stage","African American",2517
+"ktb_scrna","D4","42-year-old stage","European American",1771
+"ktb_scrna","D5","21-year-old stage","European American",2244
+"ktb_scrna","D11","43-year-old stage","Chinese",7454
+"ktb_scrna","pooled [D9,D7,D8,D10,D6]","adult stage","European American",14543

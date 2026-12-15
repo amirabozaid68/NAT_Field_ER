@@ -1,0 +1,7 @@
+"status","other healthy donors","own normal","tumour malignant","tumour non-malignant","cells","set","own normal stroma"
+"other healthy donors",0.98,0.02,0,0,2593,"LumHR",NA
+"own normal",0.17,0.83,0,0,599,"LumHR",NA
+"tumour malignant",0,0,0.96,0.04,45,"LumHR",NA
+"tumour non-malignant",0,0,0,1,356,"LumHR",NA
+"other healthy donors",0.99,NA,NA,NA,3313,"stroma",0.01
+"own normal stroma",0.75,NA,NA,NA,110,"stroma",0.25

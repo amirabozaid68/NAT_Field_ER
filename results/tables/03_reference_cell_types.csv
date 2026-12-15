@@ -1,0 +1,33 @@
+"dataset","cell_type","cells"
+"hbca_snrna","fibroblast",17707
+"hbca_snrna","T cell",6729
+"hbca_snrna","mast cell",943
+"hbca_snrna","basal cell",20167
+"hbca_snrna","pericyte",1694
+"hbca_snrna","myeloid cell",8667
+"hbca_snrna","endothelial cell of lymphatic vessel",4112
+"hbca_snrna","endothelial cell of vascular tree",8490
+"hbca_snrna","luminal epithelial cell of mammary gland",39057
+"hbca_snrna","adipocyte of breast",9780
+"ktb_snrna","fibroblast",6526
+"ktb_snrna","T cell",2240
+"ktb_snrna","endothelial cell",5407
+"ktb_snrna","adipocyte",2712
+"ktb_snrna","macrophage",1640
+"ktb_snrna","basal-myoepithelial cell of mammary gland",16184
+"ktb_snrna","luminal adaptive secretory precursor cell of mammary gland",11456
+"ktb_snrna","luminal hormone-sensing cell of mammary gland",5202
+"gtex_snrna","contractile cell",130
+"gtex_snrna","macrophage",318
+"gtex_snrna","endothelial cell of lymphatic vessel",108
+"gtex_snrna","endothelial cell of vascular tree",751
+"gtex_snrna","basal-myoepithelial cell of mammary gland",399
+"gtex_snrna","luminal epithelial cell of mammary gland",5546
+"gtex_snrna","subcutaneous adipocyte",1756
+"gtex_snrna","fibroblast of breast",762
+"ktb_scrna","endocrine cell",64
+"ktb_scrna","B cell",215
+"ktb_scrna","endothelial cell of lymphatic vessel",133
+"ktb_scrna","basal-myoepithelial cell of mammary gland",7040
+"ktb_scrna","luminal adaptive secretory precursor cell of mammary gland",19987
+"ktb_scrna","luminal hormone-sensing cell of mammary gland",4257

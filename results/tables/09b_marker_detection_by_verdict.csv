@@ -1,0 +1,16 @@
+"donor","group","cells","ESR1","GREB1","MKI67","MYB","PGR"
+"0029","malignant",600,61.7,24.2,1.7,38.5,32.3
+"0029","non-malignant, mixed",13,53.8,23.1,0,15.4,23.1
+"0029","non-malignant, tumour-like",6,50,66.7,0,33.3,16.7
+"0064","malignant",45,57.8,8.9,8.9,22.2,0
+"0064","non-malignant, tumour-like",356,70.2,30.1,0.3,57.9,61.2
+"0151","malignant",300,77.7,63,4,76,23
+"0151","non-malignant, mixed",9,66.7,55.6,0,88.9,44.4
+"0151","non-malignant, tumour-like",100,51,46,1,51,67
+"0173","malignant",300,69.3,50.7,15.7,34.3,30
+"0173","non-malignant, mixed",6,50,50,0,16.7,33.3
+"0173","non-malignant, tumour-like",71,69,46.5,1.4,59.2,74.6
+"0360","malignant",300,68.3,15.7,14.3,38.7,5
+"0360","non-malignant, mixed",6,33.3,0,0,50,33.3
+"0360","non-malignant, tumour-like",153,79.7,37.9,0.7,56.2,73.2
+"healthy donors","healthy LumHR",2593,9.4,12.2,0.5,5.3,12.9

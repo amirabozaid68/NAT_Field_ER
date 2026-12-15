@@ -1,0 +1,10 @@
+.Rproj.user/
+.Rhistory
+.RData
+.Renviron
+data/raw/**
+data/processed/**
+!**/.gitkeep
+renv/library/
+renv/staging/
+*.html

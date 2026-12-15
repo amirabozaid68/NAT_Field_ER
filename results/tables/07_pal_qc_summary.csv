@@ -1,0 +1,39 @@
+"sample","donor","group","library_type","cells_raw","low_library","low_genes","high_mito","doublets","cells_kept"
+"N-PM0092-Total","0092","Healthy","Total",4966,0,17,275,389,4302
+"N-PM0019-Total","0019","Healthy","Total",7130,0,309,941,598,5583
+"N-N280-Epi","0280","Healthy","Epithelial",1198,0,6,64,52,1081
+"N-PM0095-Epi","0093","Healthy","Epithelial",9879,438,971,1987,857,6743
+"N-PM0095-Total","0093","Healthy","Total",7412,0,980,2133,463,4816
+"N-NF-Epi","1469","Healthy","Epithelial",3015,154,169,219,159,2571
+"N-NE-Epi","0408","Healthy","Epithelial",3089,107,175,179,195,2595
+"N-N1105-Epi","1105","Healthy","Epithelial",5201,163,253,317,429,4314
+"N-PM0230-Total","0230","Healthy","Total",3443,114,118,209,202,2953
+"N-N1B-Epi","0230","Healthy","Epithelial",2157,0,10,185,106,1860
+"N-PM0233-Total","0233","Healthy","Total",5665,0,85,424,472,4767
+"N-MH0169-Total","0169","Healthy","Total",4605,29,76,230,319,3997
+"N-MH0023-Epi","0123","Healthy","Epithelial",3037,0,18,186,168,2679
+"N-MH0023-Total","0123","Healthy","Total",7371,0,30,515,711,6142
+"N-PM0342-Epi","0342","Healthy","Epithelial",7856,145,223,537,735,6504
+"N-PM0342-Total","0342","Healthy","Total",10178,0,85,867,1023,8288
+"N-MH288-Total","0288","Healthy","Total",2320,0,66,450,93,1777
+"N-MH0021-Total","0021","Healthy","Total",2463,0,0,103,139,2221
+"N-MH275-Epi","0275","Healthy","Epithelial",6401,133,334,557,521,5213
+"N-MH275-Total","0275","Healthy","Total",1914,0,120,360,77,1477
+"N-PM0372-Epi","0372","Healthy","Epithelial",12212,425,830,731,1444,9576
+"N-PM0372-Total","0372","Healthy","Total",4825,0,518,792,304,3729
+"ER-MH0001","0001","ER+ tumour","Total",7375,0,18,310,793,6257
+"ER-MH0125","0125","ER+ tumour","Total",7289,0,21,219,854,6197
+"ER-PM0360","0360","ER+ tumour","Total",6676,0,31,312,587,5748
+"ER-MH0032","0032","ER+ tumour","Total",1445,0,8,98,58,1283
+"ER-MH0042","0042","ER+ tumour","Total",5439,0,14,362,450,4615
+"ER-MH0025","0025","ER+ tumour","Total",10592,0,15,823,1104,8663
+"ER-MH0151","0151","ER+ tumour","Total",3357,0,77,479,176,2668
+"ER-MH0163","0163","ER+ tumour","Total",7334,0,141,968,526,5746
+"ER-MH0029-7C","0029","ER+ tumour","Total",3395,0,9,71,252,3065
+"ER-MH0029-9C","0029","ER+ tumour","Total",8012,122,372,330,866,6573
+"ER-MH0040","0040","ER+ tumour","Total",6468,289,383,510,417,5403
+"ER-MH0043-T","0043","ER+ tumour","Total",5572,0,8,89,510,4965
+"ER-MH0056-T","0056","ER+ tumour","Total",4140,0,46,193,317,3595
+"ER-MH0064-T","0064","ER+ tumour","Total",4037,0,1,45,309,3682
+"ER-MH0167-T","0167","ER+ tumour","Total",13848,0,126,2324,1377,10107
+"ER-MH0173-T","0173","ER+ tumour","Total",9872,0,110,516,1277,7975

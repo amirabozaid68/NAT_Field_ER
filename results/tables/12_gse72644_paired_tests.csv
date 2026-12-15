@@ -1,0 +1,25 @@
+"gene","site","D2_ducts","patients","median_diff_vs_O1","p"
+"ESR1","D1 same duct, farther","all",6,0.12,0.69
+"ESR1","D2 next to tumour","all",7,0.19,0.47
+"ESR1","D2 next to tumour","normal histology only",5,0.19,0.44
+"ESR1","Tumour","all",7,0.09,0.38
+"PGR","D1 same duct, farther","all",6,-0.36,0.84
+"PGR","D2 next to tumour","all",7,-0.98,0.11
+"PGR","D2 next to tumour","normal histology only",5,-0.54,0.31
+"PGR","Tumour","all",7,-0.2,0.16
+"TMEM26","D1 same duct, farther","all",6,-0.17,0.56
+"TMEM26","D2 next to tumour","all",7,-0.12,0.58
+"TMEM26","D2 next to tumour","normal histology only",5,-0.12,0.81
+"TMEM26","Tumour","all",7,0.48,0.47
+"MYB","D1 same duct, farther","all",6,0.08,1
+"MYB","D2 next to tumour","all",7,-0.1,0.94
+"MYB","D2 next to tumour","normal histology only",5,-0.1,0.81
+"MYB","Tumour","all",7,0.26,0.3
+"PDZK1","D1 same duct, farther","all",6,-0.09,1
+"PDZK1","D2 next to tumour","all",7,1.92,0.047
+"PDZK1","D2 next to tumour","normal histology only",5,1.92,0.12
+"PDZK1","Tumour","all",7,0.8,0.031
+"TFF1","D1 same duct, farther","all",6,-0.03,0.84
+"TFF1","D2 next to tumour","all",7,1.57,0.3
+"TFF1","D2 next to tumour","normal histology only",5,1.57,0.31
+"TFF1","Tumour","all",7,2.46,0.016

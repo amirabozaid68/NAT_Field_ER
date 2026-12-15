@@ -1,0 +1,56 @@
+"group","gene","samples","median","above_background_plus_1"
+"No cancer","ADIPOQ",15,11.48,15
+"No cancer","ANKRD30A",15,4.12,0
+"No cancer","EPCAM",15,4.3,7
+"No cancer","ESR1",15,5.04,2
+"No cancer","KRT18",15,3.91,1
+"No cancer","LYPD6B",15,4.14,0
+"No cancer","MYB",15,4,1
+"No cancer","PGR",15,3.69,0
+"No cancer","STC2",15,4.62,6
+"No cancer","TFF1",15,4.08,0
+"No cancer","TMEM26",15,4.07,0
+"5-7 cm","ADIPOQ",19,10.93,11
+"5-7 cm","ANKRD30A",19,4.06,2
+"5-7 cm","EPCAM",19,4.03,8
+"5-7 cm","ESR1",19,5.29,7
+"5-7 cm","KRT18",19,3.73,7
+"5-7 cm","LYPD6B",19,4.03,5
+"5-7 cm","MYB",19,4.17,5
+"5-7 cm","PGR",19,3.75,4
+"5-7 cm","STC2",19,4.6,7
+"5-7 cm","TFF1",19,4.18,6
+"5-7 cm","TMEM26",19,4.1,1
+"3-5 cm","ADIPOQ",25,5.08,12
+"3-5 cm","ANKRD30A",25,3.94,5
+"3-5 cm","EPCAM",25,4.63,11
+"3-5 cm","ESR1",25,5.41,9
+"3-5 cm","KRT18",25,3.95,10
+"3-5 cm","LYPD6B",25,4.07,5
+"3-5 cm","MYB",25,4.14,8
+"3-5 cm","PGR",25,3.67,8
+"3-5 cm","STC2",25,4.9,8
+"3-5 cm","TFF1",25,4.16,6
+"3-5 cm","TMEM26",25,4.17,2
+"1-3 cm","ADIPOQ",28,5.53,14
+"1-3 cm","ANKRD30A",28,4.21,5
+"1-3 cm","EPCAM",28,6.73,21
+"1-3 cm","ESR1",28,5.47,14
+"1-3 cm","KRT18",28,7.13,17
+"1-3 cm","LYPD6B",28,4.16,5
+"1-3 cm","MYB",28,4.28,11
+"1-3 cm","PGR",28,3.88,7
+"1-3 cm","STC2",28,5.9,18
+"1-3 cm","TFF1",28,4.37,10
+"1-3 cm","TMEM26",28,4.11,2
+"Tumour","ADIPOQ",39,3.98,9
+"Tumour","ANKRD30A",39,4.21,7
+"Tumour","EPCAM",39,9.4,35
+"Tumour","ESR1",39,8.29,30
+"Tumour","KRT18",39,8.74,33
+"Tumour","LYPD6B",39,5.53,20
+"Tumour","MYB",39,8.18,27
+"Tumour","PGR",39,6.05,22
+"Tumour","STC2",39,9.4,29
+"Tumour","TFF1",39,7.54,25
+"Tumour","TMEM26",39,4.35,9
