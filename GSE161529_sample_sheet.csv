@@ -1,0 +1,70 @@
+gsm,title,stem,patient,sex,cancer_type,population,menopause,parity,n_cells_reported
+GSM4909253,Normal Total cells from Patient 0092,N-PM0092-Total,0092,Female,Normal,Total,Pre,Nulliparous,4966
+GSM4909254,Normal Total cells from Patient 0019,N-PM0019-Total,0019,Female,Normal,Total,Pre,Nulliparous,7130
+GSM4909255,Normal Epithelial cells from Patient 0280,N-N280-Epi,0280,Female,Normal,Epithelial,Pre,Nulliparous,1198
+GSM4909256,Normal Epithelial cells from Patient 0093,N-PM0095-Epi,0093,Female,Normal,Epithelial,Pre,Nulliparous,9879
+GSM4909257,Normal Total cells from Patient 0093,N-PM0095-Total,0093,Female,Normal,Total,Pre,Nulliparous,7412
+GSM4909258,Normal Epithelial cells from Patient 1469,N-NF-Epi,1469,Female,Normal,Epithelial,Pre,Nulliparous,3015
+GSM4909259,Normal Epithelial cells from Patient 0408,N-NE-Epi,0408,Female,Normal,Epithelial,Pre,Nulliparous,3089
+GSM4909260,Normal Epithelial cells from Patient 1105,N-N1105-Epi,1105,Female,Normal,Epithelial,Pre,Nulliparous,5201
+GSM4909261,Normal Total cells from Patient 0230.17,N-PM0230-Total,0230.17,Female,Normal,Total,Pre,Nulliparous,3443
+GSM4909262,Normal Epithelial cells from Patient 0064,N-MH0064-Epi,0064,Female,Normal,Epithelial,Pre,Nulliparous,4785
+GSM4909263,Normal Total cells from Patient 0064,N-MH0064-Total,0064,Female,Normal,Total,Pre,Nulliparous,1678
+GSM4909264,Normal Epithelial cells from Patient 0230.16,N-N1B-Epi,0230.16,Female,Normal,Epithelial,Pre,Parous,2157
+GSM4909265,Normal Total cells from Patient 0233,N-PM0233-Total,0233,Female,Normal,Total,Pre,Parous,5665
+GSM4909266,Normal Total cells from Patient 0169,N-MH0169-Total,0169,Female,Normal,Total,Pre,Parous,4605
+GSM4909267,Normal Epithelial cells from Patient 0123,N-MH0023-Epi,0123,Female,Normal,Epithelial,Pre,Parous,3037
+GSM4909268,Normal Total cells from Patient 0123,N-MH0023-Total,0123,Female,Normal,Total,Pre,Parous,7371
+GSM4909269,Normal Epithelial cells from Patient 0342,N-PM0342-Epi,0342,Female,Normal,Epithelial,Post,Nulliparous,7856
+GSM4909270,Normal Total cells from Patient 0342,N-PM0342-Total,0342,Female,Normal,Total,Post,Nulliparous,10178
+GSM4909271,Normal Total cells from Patient 0288,N-MH288-Total,0288,Female,Normal,Total,Post,Nulliparous,2320
+GSM4909272,Normal Total cells from Patient 0021,N-MH0021-Total,0021,Female,Normal,Total,Post (oophorectomy),Parous,2463
+GSM4909273,Normal Epithelial cells from Patient 0275,N-MH275-Epi,0275,Female,Normal,Epithelial,Post (hysterectomy),Parous,6401
+GSM4909274,Normal Total cells from Patient 0275,N-MH275-Total,0275,Female,Normal,Total,Post (hysterectomy),Parous,1914
+GSM4909275,Normal Epithelial cells from Patient 0372,N-PM0372-Epi,0372,Female,Normal,Epithelial,Post,Parous,12212
+GSM4909276,Normal Total cells from Patient 0372,N-PM0372-Total,0372,Female,Normal,Total,Post,Parous,4825
+GSM4909277,BRCA1 pre-neoplastic Total cells from Patient 0894,B1-KCF0894,0894,Female,BRCA1 pre-neoplastic,Total,Pre,Nulliparous,7850
+GSM4909278,BRCA1 pre-neoplastic Total cells from Patient 0033,B1-MH0033,0033,Female,BRCA1 pre-neoplastic,Total,Pre,Nulliparous,6827
+GSM4909279,BRCA1 pre-neoplastic Total cells from Patient 0023,B1-MH0023,0023,Female,BRCA1 pre-neoplastic,Total,Post (oophorectomy),Parous,5932
+GSM4909280,BRCA1 pre-neoplastic Total cells from Patient 0090,B1-MH0090,0090,Female,BRCA1 pre-neoplastic,Total,Post (oophorectomy),Parous,5663
+GSM4909281,Triple negative tumour Total cells from Patient 0126,TN-MH0126,0126,Female,Triple negative tumour,Total,NA,NA,3666
+GSM4909282,Triple negative tumour Total cells from Patient 0135,TN-MH0135,0135,Female,Triple negative tumour,Total,NA,NA,15870
+GSM4909283,Triple negative tumour Total cells from Patient 0106,TN-SH0106,0106,Female,Triple negative tumour,Total,NA,NA,1065
+GSM4909284,Triple negative tumour Total cells from Patient 0114,TN-MH0114-T2,0114,Female,Triple negative tumour,Total,NA,NA,2015
+GSM4909285,Triple negative BRCA1 tumour Total cells from Patient 4031,TN-B1-MH4031,4031,Female,Triple negative BRCA1 tumour,Total,NA,NA,5581
+GSM4909286,Triple negative BRCA1 tumour Total cells from Patient 0131,TN-B1-MH0131,0131,Female,Triple negative BRCA1 tumour,Total,NA,NA,6456
+GSM4909287,Triple negative BRCA1 tumour Total cells from Patient 0554,TN-B1-Tum0554,0554,Female,Triple negative BRCA1 tumour,Total,NA,NA,9593
+GSM4909288,Triple negative BRCA1 tumour Total cells from Patient 0177,TN-B1-MH0177,0177,Female,Triple negative BRCA1 tumour,Total,NA,NA,21130
+GSM4909289,HER2+ tumour Total cells from Patient 0308,HER2-AH0308,0308,Female,HER2+ tumour,Total,NA,NA,4779
+GSM4909290,HER2+ tumour Total cells from Patient 0337,HER2-PM0337,0337,Female,HER2+ tumour,Total,NA,NA,12288
+GSM4909291,HER2+ tumour Total cells from Patient 0031,HER2-MH0031,0031,Female,HER2+ tumour,Total,NA,NA,4737
+GSM4909292,HER2+ tumour Total cells from Patient 0069,HER2-MH0069,0069,Female,HER2+ tumour,Total,NA,NA,618
+GSM4909293,HER2+ tumour Total cells from Patient 0161,HER2-MH0161,0161,Female,HER2+ tumour,Total,NA,NA,6561
+GSM4909294,HER2+ tumour Total cells from Patient 0176,HER2-MH0176,0176,Female,HER2+ tumour,Total,NA,NA,19027
+GSM4909295,PR+ tumour Total cells from Patient 0319,ER-AH0319,0319,Female,PR+ tumour,Total,NA,NA,3406
+GSM4909296,ER+ tumour Total cells from Patient 0001,ER-MH0001,0001,Female,ER+ tumour,Total,NA,NA,7393
+GSM4909297,ER+ tumour Total cells from Patient 0125,ER-MH0125,0125,Female,ER+ tumour,Total,NA,NA,7289
+GSM4909298,ER+ tumour Total cells from Patient 0360,ER-PM0360,0360,Female,ER+ tumour,Total,NA,NA,6676
+GSM4909299,ER+ tumour Total cells from Patient 0114,ER-MH0114-T3,0114,Female,ER+ tumour,Total,NA,NA,8822
+GSM4909300,ER+ tumour Total cells from Patient 0032,ER-MH0032,0032,Female,ER+ tumour,Total,NA,NA,1445
+GSM4909301,ER+ tumour Total cells from Patient 0042,ER-MH0042,0042,Female,ER+ tumour,Total,NA,NA,5439
+GSM4909302,ER+ tumour Total cells from Patient 0025,ER-MH0025,0025,Female,ER+ tumour,Total,NA,NA,10592
+GSM4909303,ER+ tumour Total cells from Patient 0151,ER-MH0151,0151,Female,ER+ tumour,Total,NA,NA,3357
+GSM4909304,ER+ tumour Total cells from Patient 0163,ER-MH0163,0163,Female,ER+ tumour,Total,NA,NA,7334
+GSM4909305,ER+ tumour Total cells from Patient 0029-7C,ER-MH0029-7C,0029,Female,ER+ tumour,Total,NA,NA,3395
+GSM4909306,ER+ tumour Total cells from Patient 0029-9C,ER-MH0029-9C,0029,Female,ER+ tumour,Total,NA,NA,8012
+GSM4909307,ER+ tumour Total cells from Patient 0040,ER-MH0040,0040,Female,ER+ tumour,Total,NA,NA,6468
+GSM4909308,ER+ tumour Lymph-node cells from Patient 0040,ER-MH0040-LN,0040,Female,ER+ tumour,Involved lymph node,NA,NA,6196
+GSM4909309,ER+ tumour Total cells from Patient 0043,ER-MH0043-T,0043,Female,ER+ tumour,Total,NA,NA,5572
+GSM4909310,ER+ tumour Lymph-node cells from Patient 0043,ER-MH0043-LN,0043,Female,ER+ tumour,Involved lymph node,NA,NA,912
+GSM4909311,ER+ tumour Total cells from Patient 0056,ER-MH0056-T,0056,Female,ER+ tumour,Total,NA,NA,4140
+GSM4909312,ER+ tumour Lymph-node cells from Patient 0056,ER-MH0056-LN,0056,Female,ER+ tumour,Involved lymph node,NA,NA,7241
+GSM4909313,ER+ tumour Total cells from Patient 0064,ER-MH0064-T,0064,Female,ER+ tumour,Total,NA,NA,4037
+GSM4909314,ER+ tumour Lymph-node cells from Patient 0064,ER-MH0064-LN,0064,Female,ER+ tumour,Involved lymph node,NA,NA,2411
+GSM4909315,ER+ tumour Total cells from Patient 0167,ER-MH0167-T,0167,Female,ER+ tumour,Total,NA,NA,13848
+GSM4909316,ER+ tumour Lymph-node cells from Patient 0167,ER-MH0167-LN,0167,Female,ER+ tumour,Involved lymph node,NA,NA,8422
+GSM4909317,ER+ tumour Total cells from Patient 0173,ER-MH0173-T,0173,Female,ER+ tumour,Total,NA,NA,9872
+GSM4909318,ER+ tumour Lymph-node cells from Patient 0173,ER-MH0173-LN,0173,Female,ER+ tumour,Involved lymph node,NA,NA,3843
+GSM4909319,ER+ tumour Total cells from Patient 0178,mER-PM0178,0178,Male,ER+ tumour,Total,NA,NA,13510
+GSM4909320,ER+ tumour Total cells from Patient 0068,mER-MH0068-T,0068,Male,ER+ tumour,Total,NA,NA,1013
+GSM4909321,ER+ tumour Lymph-node cells from Patient 0068,mER-MH0068-LN,0068,Male,ER+ tumour,Involved lymph node,NA,NA,4854
