@@ -1,0 +1,169 @@
+---
+title: "09d Patient 0064: copy-number check against her own normal breast"
+output: html_document
+---
+
+In patient 0064 the PR-high non-malignant LumHR cells share no neighbours with her malignant cells, her normal breast LumHR cells or healthy donors. They are either normal LumHR cells changed by the tumour or a malignant subclone that notebook 08 missed.
+
+Notebook 08 used other women's healthy epithelium as the copy-number reference. Here the reference is patient 0064's own normal LumHR cells, so inherited copy-number variants cancel out and the test is as sensitive as this design allows. Two tests:
+
+1. **Cell level.** Each cell's CNV score and its correlation with her malignant cells' profile, with thresholds from held-out cells of her own normal breast.
+2. **Group level.** The mean profile of all 356 non-malignant cells, in blocks of 50 genes. Averaging 356 cells removes most single-cell noise, so a copy-number change carried by these cells shows as a step even if each cell is too sparse to call. Any subclone of her tumour would also carry the tumour's founding (truncal) changes, so its profile would follow the malignant profile.
+
+```{r options, include = FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE)
+```
+
+```{r packages}
+library(here)
+library(SingleCellExperiment)
+library(infercnv)
+library(ggplot2)
+library(tidyr)
+library(dplyr)
+
+set.seed(1)
+in_dir  <- here("data/processed/07_pal")
+cnv_dir <- here("data/processed/09d_cnv_0064")
+fig_dir <- here("figures/Supplementary")
+dir.create(cnv_dir, showWarnings = FALSE, recursive = TRUE)
+calls <- read.csv(here("results/tables/08_cnv_calls_cells.csv"), colClasses = c(donor = "character"))
+```
+
+## 1. Gene positions (as in notebook 08)
+
+```{r gene_positions}
+anno <- copykat::full.anno
+gene_pos <- data.frame(id = anno$ensembl_gene_id, chr = paste0("chr", anno$chromosome_name),
+                       start = anno$start_position, end = anno$end_position) |>
+  filter(chr %in% paste0("chr", 1:22), !duplicated(id)) |>
+  mutate(chr = factor(chr, levels = paste0("chr", 1:22))) |>
+  arrange(chr, start)
+rownames(gene_pos) <- gene_pos$id
+gene_pos <- gene_pos[, c("chr", "start", "end")]
+```
+
+## 2. Cells
+
+Reference: two thirds of her normal LumHR cells (both normal libraries, at least 500 genes). Held-out: the other third. Observations: her tumour's malignant LumHR cells and the non-malignant LumHR cells with at least 1,000 genes.
+
+```{r cells}
+own <- lapply(c("N-MH0064-Total", "N-MH0064-Epi"), function(s) {
+  sce <- readRDS(file.path(in_dir, paste0(s, ".rds")))
+  counts(sce)[, sce$label == "LumHR" & sce$detected >= 500]
+})
+own <- do.call(cbind, own)
+role <- rep("Reference", ncol(own))
+role[sample.int(ncol(own), floor(ncol(own) / 3))] <- "Holdout"
+
+tum <- readRDS(file.path(in_dir, "ER-MH0064-T.rds"))
+tum <- tum[, tum$label == "LumHR"]
+cl  <- calls$call[match(colnames(tum), calls$cell)]
+keep <- cl == "malignant" | (cl == "non-malignant" & tum$detected >= 1000)
+keep[is.na(keep)] <- FALSE
+tum_counts <- counts(tum)[, keep]
+tum_group  <- ifelse(cl[keep] == "malignant", "Malignant", "NonMalignant")
+
+genes <- intersect(intersect(rownames(own), rownames(tum_counts)), rownames(gene_pos))
+m   <- cbind(tum_counts[genes, ], own[genes, ])
+ann <- data.frame(group = c(tum_group, role), row.names = colnames(m))
+table(ann$group)
+rm(tum, own); invisible(gc())
+```
+
+## 3. inferCNV with her own normal LumHR as reference
+
+```{r infercnv}
+res_file <- file.path(cnv_dir, "dev.rds")
+if (!file.exists(res_file)) {
+  obj <- CreateInfercnvObject(raw_counts_matrix = m, annotations_file = ann, delim = "\t",
+                              gene_order_file = gene_pos[genes, ], ref_group_names = "Reference")
+  obj <- infercnv::run(obj, cutoff = 0.1, out_dir = cnv_dir, cluster_by_groups = TRUE,
+                       denoise = TRUE, HMM = FALSE, no_plot = TRUE, num_threads = 1)
+  saveRDS(list(dev = obj@expr.data - 1, gene_order = obj@gene_order), res_file)
+  rm(obj); invisible(gc())
+}
+res <- readRDS(res_file)
+dev <- res$dev
+grp <- ann[colnames(dev), "group"]
+```
+
+## 4. Cell-level calls
+
+```{r cell_level}
+score <- colMeans(dev^2)
+mal_profile <- rowMeans(dev[, grp == "Malignant", drop = FALSE])
+corr <- suppressWarnings(as.vector(cor(dev, mal_profile)))
+corr[is.na(corr)] <- 0
+s_thr <- quantile(score[grp == "Holdout"], 0.99)
+c_thr <- quantile(corr[grp == "Holdout"], 0.99)
+
+cell_tab <- data.frame(group = grp, score, corr) |>
+  filter(group != "Reference") |>
+  group_by(group) |>
+  summarise(cells = n(), median_score = signif(median(score), 3), median_cor = round(median(corr), 3),
+            pct_above_both = round(100 * mean(score > s_thr & corr > c_thr), 1),
+            pct_above_cor  = round(100 * mean(corr > c_thr), 1))
+cell_tab
+write.csv(cell_tab, here("results/tables/09d_0064_cnv_cells.csv"), row.names = FALSE)
+```
+
+## 5. Group-level profiles in blocks of 50 genes
+
+For each block, the mean deviation of each group. The held-out normal cells give the noise envelope: the largest absolute block mean they reach. Blocks where the non-malignant group goes beyond that envelope are listed.
+
+```{r group_level}
+go <- res$gene_order[rownames(dev), ]
+go$block <- ave(seq_len(nrow(go)), go$chr, FUN = function(i) (seq_along(i) - 1) %/% 50)
+go$block_id <- paste(go$chr, go$block, sep = "_")
+
+block_means <- function(g) tapply(rowMeans(dev[, grp == g, drop = FALSE]), go$block_id, mean)
+blocks <- data.frame(block_id = unique(go$block_id)) |>
+  left_join(go |> group_by(block_id) |> summarise(chr = first(as.character(chr)), start = min(start),
+                                                    end = max(stop), genes = n()), by = "block_id") |>
+  filter(genes >= 25)
+for (g in c("Malignant", "NonMalignant", "Holdout")) blocks[[g]] <- block_means(g)[blocks$block_id]
+
+envelope <- max(abs(blocks$Holdout))
+summary_tab <- data.frame(
+  blocks = nrow(blocks),
+  holdout_envelope = signif(envelope, 3),
+  malignant_blocks_beyond = sum(abs(blocks$Malignant) > envelope),
+  nonmalignant_blocks_beyond = sum(abs(blocks$NonMalignant) > envelope),
+  cor_nonmalignant_with_malignant = round(cor(blocks$NonMalignant, blocks$Malignant), 3),
+  cor_holdout_with_malignant = round(cor(blocks$Holdout, blocks$Malignant), 3))
+summary_tab
+blocks |> filter(abs(NonMalignant) > envelope)
+write.csv(summary_tab, here("results/tables/09d_0064_cnv_group_summary.csv"), row.names = FALSE)
+write.csv(blocks, here("results/tables/09d_0064_cnv_blocks.csv"), row.names = FALSE)
+```
+
+## 6. Figure S10: group copy-number profiles of patient 0064
+
+```{r figS10, fig.width = 11, fig.height = 5}
+plot_dat <- blocks |>
+  mutate(chr = factor(chr, levels = paste0("chr", 1:22))) |>
+  arrange(chr, start) |>
+  mutate(x = seq_len(n())) |>
+  pivot_longer(c(Malignant, NonMalignant, Holdout), names_to = "group", values_to = "dev") |>
+  mutate(group = recode(group, Malignant = "Malignant LumHR", NonMalignant = "Non-malignant LumHR",
+                        Holdout = "Her own normal LumHR (held out)"),
+         group = factor(group, levels = c("Malignant LumHR", "Non-malignant LumHR",
+                                          "Her own normal LumHR (held out)")))
+chr_mid <- plot_dat |> group_by(chr) |> summarise(mid = mean(x), end = max(x))
+
+p <- ggplot(plot_dat, aes(x, dev)) +
+  annotate("rect", xmin = -Inf, xmax = Inf, ymin = -envelope, ymax = envelope, fill = "grey92") +
+  geom_vline(xintercept = chr_mid$end + 0.5, colour = "grey85", linewidth = 0.2) +
+  geom_hline(yintercept = 0, linewidth = 0.2) +
+  geom_line(aes(colour = group), linewidth = 0.4) +
+  facet_wrap(~ group, ncol = 1) +
+  scale_colour_manual(values = c("#B5455B", "#E0A458", "#4C9A7A"), guide = "none") +
+  scale_x_continuous(breaks = chr_mid$mid, labels = sub("chr", "", chr_mid$chr), expand = c(0.005, 0)) +
+  labs(x = "Chromosome", y = "Mean inferCNV deviation\n(blocks of 50 genes)") +
+  theme_classic(base_size = 9) + theme(strip.background = element_blank(),
+                                       strip.text = element_text(hjust = 0))
+p
+ggsave(file.path(fig_dir, "S10_patient0064_cnv_profiles.png"), p, width = 11, height = 5, dpi = 600)
+ggsave(file.path(fig_dir, "S10_patient0064_cnv_profiles.pdf"), p, width = 11, height = 5)
+```

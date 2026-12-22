@@ -1,0 +1,92 @@
+---
+title: "00 Setup: packages and project check"
+output: html_document
+---
+
+First time on a new R version: run the **install** chunk with its green arrow (knitr is not installed yet, so Knit cannot work before this). After that, Knit runs the whole notebook and only installs packages that are missing.
+
+Packages for later steps (single-cell download, deconvolution, CNV calling) are added in their own notebooks.
+
+```{r install}
+# Stop if the project's renv library is not active, so nothing is installed on C:
+if (!grepl("renv", .libPaths()[1]))
+  stop("renv library not active. Restart R from NAT_Field_ER.Rproj and check that renv loads.")
+
+# Rtools 4.5 (serves R 4.5 and 4.6), installed on D: (only needed for packages built from source)
+if (dir.exists("D:/rtools45")) Sys.setenv(RTOOLS45_HOME = "D:/rtools45")
+
+cran <- c("knitr", "rmarkdown", "here", "dplyr", "tidyr", "readr",
+          "ggplot2", "patchwork", "Seurat", "harmony", "SoupX")
+
+bioc <- c("recount3", "SummarizedExperiment", "edgeR", "limma",
+          "SingleCellExperiment", "scuttle", "scDblFinder", "muscat")
+
+missing <- setdiff(c(cran, bioc), rownames(installed.packages()))
+
+# BiocManager installs CRAN and Bioconductor packages into the project's
+# renv library (renv's own downloader fails on this laptop, so it is not used)
+if (length(missing) > 0) {
+  if (!requireNamespace("BiocManager", quietly = TRUE)) utils::install.packages("BiocManager")
+  BiocManager::install(missing, ask = FALSE, update = FALSE)
+}
+
+# Record exact versions in renv.lock
+# force = TRUE records the versions actually used (recount3 1.23.0, as cited in the Methods)
+# even where Bioconductor 3.24 now lists a newer release
+renv::snapshot(type = "all", prompt = FALSE, force = TRUE)
+
+setdiff(c(cran, bioc), rownames(installed.packages()))  # character(0) = all installed
+```
+
+```{r options, include = FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE)
+```
+
+## Check the project
+
+```{r check}
+library(here)
+
+here()  # should end in NAT_Field_ER
+
+folders <- c("data/raw/bulk", "data/raw/singlecell", "data/raw/qpcr",
+             "data/processed", "results/tables", "figures")
+data.frame(folder = folders, exists = dir.exists(here(folders)))
+```
+
+## Temporary files and Rtools on D:
+
+C: is full, so R's temporary folder is moved to D:, and R is told that Rtools 4.5 is in `D:/rtools45`. Run this chunk after installing Rtools, then **Session → Restart R**. After the restart, `tempdir()` should start with `D:/R_temp` and `Sys.which("make")` should point to `D:/rtools45`.
+
+```{r temp-folder}
+tmp <- "D:/R_temp"
+dir.create(tmp, showWarnings = FALSE)
+
+renviron <- here(".Renviron")
+lines <- if (file.exists(renviron)) readLines(renviron) else character()
+if (!any(grepl("^TMPDIR=", lines))) lines <- c(lines, paste0("TMPDIR=", tmp))
+
+# Rtools 4.5 on D: (C: is full). R builds its search path before reading this
+# file, so Rtools' tools folder is also added to PATH here.
+rtools <- "D:/rtools45"
+if (dir.exists(rtools)) {
+  if (!any(grepl("^RTOOLS45_HOME=", lines))) lines <- c(lines, paste0("RTOOLS45_HOME=", rtools))
+  if (!any(grepl("^PATH=", lines)))
+    lines <- c(lines, paste0('PATH="', rtools, '/usr/bin;', rtools,
+                             '/x86_64-w64-mingw32.static.posix/bin;${PATH}"'))
+}
+
+writeLines(lines, renviron)
+
+# FALSE here means Rtools is not in D:/rtools45 (check where it was installed)
+file.exists(file.path(rtools, "usr/bin/make.exe"))
+
+readLines(renviron)
+tempdir()  # still on C: until R is restarted
+```
+
+## Record versions
+
+```{r versions}
+sessionInfo()
+```

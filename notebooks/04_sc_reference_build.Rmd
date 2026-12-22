@@ -1,0 +1,290 @@
+---
+title: "04 Single-cell reference build: healthy donors, QC and shared cell-type labels"
+output: html_document
+---
+
+Builds one reference per dataset from **healthy donors only**, with raw counts, doublets removed and one shared set of cell-type labels.
+
+| Reference | Kept | Unit (sample) |
+|---|---|---|
+| hbca_snrna | 11 reduction mammoplasty donors (P135 excluded: procedure not recorded) | donor |
+| ktb_snrna | 9 pools with no BRCA carrier and no cancer history | pool |
+| gtex_snrna | 3 female donors, breast nuclei | donor |
+| ktb_scrna | D1, D4 (no family history, lifetime risk about 11%) | donor |
+
+Excluded: contralateral breasts of cancer mastectomies, prophylactic mastectomies, BRCA1/BRCA2 pools, pools with any cancer history, high-risk KTB scRNA donors.
+
+```{r install}
+if (!grepl("renv", .libPaths()[1]))
+  stop("renv library not active. Restart R from NAT_Field_ER.Rproj.")
+
+pkgs <- c("rhdf5", "SingleCellExperiment", "scuttle", "scDblFinder")
+missing <- setdiff(pkgs, rownames(installed.packages()))
+if (length(missing) > 0) {
+  BiocManager::install(missing, ask = FALSE, update = FALSE)
+  renv::snapshot(type = "all", prompt = FALSE, force = TRUE)
+}
+```
+
+```{r options, include = FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE)
+```
+
+```{r packages}
+library(here)
+library(rhdf5)
+library(Matrix)
+library(SingleCellExperiment)
+library(scuttle)
+library(scDblFinder)
+library(dplyr)
+library(ggplot2)
+```
+
+## 1. Readers for raw counts and metadata
+
+CELLxGENE files keep raw counts in `raw/X` when `X` holds normalised values. The reader takes `raw/X` if it exists, otherwise `X`, and the next chunk checks that the values are whole numbers.
+
+```{r readers}
+h5_index <- function(path, grp) {
+  idx <- h5readAttributes(path, grp)[["_index"]]
+  as.vector(h5read(path, file.path(grp, idx)))
+}
+
+# a column of obs or var; categorical columns are stored as codes + categories
+h5_col <- function(path, grp, col) {
+  x <- h5read(path, file.path(grp, col))
+  if (is.list(x) && all(c("categories", "codes") %in% names(x)))
+    x <- ifelse(x$codes < 0, NA, as.vector(x$categories)[x$codes + 1])
+  as.vector(x)
+}
+
+# Raw counts of the kept cells as a sparse genes x cells matrix.
+# The file is read in blocks of `block` cells, so the full matrix is never in memory.
+read_counts <- function(path, keep, block = 20000) {
+  mat   <- if ("raw" %in% h5ls(path, recursive = FALSE)$name) "raw/X" else "X"
+  var   <- if (mat == "raw/X") "raw/var" else "var"
+  attrs <- h5readAttributes(path, mat)
+  stopifnot(attrs[["encoding-type"]] == "csr_matrix")   # one row per cell
+  n_cells <- attrs[["shape"]][1]
+  n_genes <- attrs[["shape"]][2]
+  indptr  <- h5read(path, file.path(mat, "indptr"), bit64conversion = "double")
+
+  windows <- split(seq_len(n_cells), ceiling(seq_len(n_cells) / block))
+  parts <- lapply(windows, function(rows) {
+    cells <- rows[rows %in% keep]
+    if (length(cells) == 0) return(NULL)
+    r1 <- rows[1]; r2 <- rows[length(rows)]
+    n  <- indptr[r2 + 1] - indptr[r1]
+    x  <- h5read(path, file.path(mat, "data"),    start = indptr[r1] + 1, count = n)
+    i  <- h5read(path, file.path(mat, "indices"), start = indptr[r1] + 1, count = n)
+    m  <- sparseMatrix(i = as.integer(i) + 1L, p = indptr[r1:(r2 + 1)] - indptr[r1],
+                       x = as.numeric(x), dims = c(n_genes, length(rows)))
+    m[, cells - r1 + 1, drop = FALSE]
+  })
+  m <- do.call(cbind, Filter(Negate(is.null), parts))
+
+  rownames(m) <- h5_index(path, var)
+  colnames(m) <- h5_index(path, "obs")[sort(keep)]
+  symbols <- setNames(h5_col(path, "var", "feature_name"), h5_index(path, "var"))
+  list(counts = m, symbol = unname(symbols[rownames(m)]), source = mat)
+}
+```
+
+## 2. Dataset definitions
+
+```{r specs}
+raw_dir <- here("data/raw/singlecell/cellxgene")
+
+keep_pools <- c("Pool1", "Pool4", "Pool5", "Pool9", "Pool11",
+                "Pool12", "Pool13", "Pool17", "Pool25")
+
+specs <- list(
+  hbca_snrna = list(cols = c("donor_id", "author_cell_type", "procedure_group"),
+                    label = "author_cell_type", sample = "donor_id",
+                    keep = quote(procedure_group == "Reduction Mammoplasty" & donor_id != "P135")),
+  ktb_snrna  = list(cols = c("donor_id", "author_cell_type", "Pool"),
+                    label = "author_cell_type", sample = "Pool",
+                    keep = quote(Pool %in% keep_pools)),
+  gtex_snrna = list(cols = c("donor_id", "Granular cell type", "tissue"),
+                    label = "Granular cell type", sample = "donor_id",
+                    keep = quote(tissue == "breast")),
+  ktb_scrna  = list(cols = c("donor_id", "author_cell_type"),
+                    label = "author_cell_type", sample = "donor_id",
+                    keep = quote(donor_id %in% c("D1", "D4")))
+)
+
+# author label -> shared cell type (author label is kept as cell_state)
+shared <- c(
+  LumHR = "LumHR", LHS = "LumHR", "mature luminal" = "LumHR",
+  LumSec = "LumSec", LASP = "LumSec", "luminal progenitor" = "LumSec",
+  Basal = "Basal", BM = "Basal", "Myoepithelial (basal)" = "Basal", "basal/stem" = "Basal",
+  Adipocytes = "Adipocyte", "Adi-1" = "Adipocyte", "Adi-2" = "Adipocyte", Adipocyte = "Adipocyte",
+  Fibroblasts = "Fibroblast", Fibroblast = "Fibroblast",
+  Vascular = "Endothelial", Lymphatic = "Endothelial", "Endo-1" = "Endothelial", "Endo-2" = "Endothelial",
+  "Endothelial cell (vascular) I" = "Endothelial", "Endothelial cell (vascular) II" = "Endothelial",
+  "Endothelial cell (vascular) III" = "Endothelial", "Endothelial cell (lymphatic)" = "Endothelial",
+  "lymphatic endothelial cell" = "Endothelial",
+  Pericytes = "Pericyte", "Pericyte/SMC I" = "Pericyte", "Pericyte/SMC II" = "Pericyte",
+  Myeloid = "Myeloid", Mast = "Myeloid", Macrophages = "Myeloid",
+  "Immune (macrophage I)" = "Myeloid", "Immune (macrophage II)" = "Myeloid",
+  "Immune (macrophage III)" = "Myeloid",
+  "T-cells" = "T cell", "B cells" = "B cell"
+)
+# GTEx "Epithelial cell (luminal I/II)" is assigned to LumHR or LumSec by markers (section 4);
+# "endocrine cell" (64 cells, KTB scRNA) has no breast counterpart and is dropped
+```
+
+## 3. Load, filter donors, QC, doublets
+
+QC: at least 200 detected genes per cell (the authors' QC is kept; this only removes empty barcodes). Doublets: scDblFinder per sample (donor or pool).
+
+Each reference is saved as soon as it is built, and a reference that already exists on disk is skipped. If the chunk stops, restart R and run it again: finished datasets are not rebuilt.
+
+```{r build}
+out_file <- function(name) here("data/processed", paste0("04_ref_", name, ".rds"))
+
+build_ref <- function(name) {
+  s    <- specs[[name]]
+  path <- file.path(raw_dir, paste0(name, ".h5ad"))
+
+  meta <- as.data.frame(setNames(lapply(s$cols, function(cl) h5_col(path, "obs", cl)), s$cols),
+                        check.names = FALSE)
+  keep <- which(eval(s$keep, meta))
+  meta <- meta[keep, , drop = FALSE]
+
+  cnt <- read_counts(path, keep)
+  stopifnot(all(head(cnt$counts@x, 1e6) %% 1 == 0))   # whole numbers = raw counts
+
+  sce <- SingleCellExperiment(
+    assays  = list(counts = cnt$counts),
+    colData = DataFrame(dataset    = name,
+                        sample     = meta[[s$sample]],
+                        donor_id   = meta$donor_id,
+                        cell_state = meta[[s$label]]),
+    rowData = DataFrame(gene_id = rownames(cnt$counts), symbol = cnt$symbol)
+  )
+  rm(cnt); invisible(gc())
+
+  sce$cell_type <- unname(shared[sce$cell_state])
+  sce <- sce[, diff(counts(sce)@p) >= 200]            # detected genes per cell
+
+  set.seed(1)
+  sce <- scDblFinder(sce, samples = "sample")
+  sce[, sce$scDblFinder.class == "singlet"]
+}
+
+for (n in names(specs)) {
+  if (file.exists(out_file(n))) next
+  sce <- build_ref(n)
+  saveRDS(sce, out_file(n))
+  rm(sce); invisible(gc())
+}
+
+refs <- lapply(setNames(names(specs), names(specs)), function(n) readRDS(out_file(n)))
+sapply(refs, ncol)
+```
+
+## 4. GTEx luminal clusters: LumHR or LumSec
+
+Each GTEx luminal cluster is assigned by comparing hormone-sensing markers (ESR1, PGR, FOXA1, ANKRD30A) with secretory markers (KIT, ELF5, SLPI, LTF).
+
+```{r gtex-luminal}
+refs <- lapply(refs, logNormCounts)
+
+marker_score <- function(sce, genes) {
+  idx <- which(rowData(sce)$symbol %in% genes)
+  colMeans(as.matrix(logcounts(sce)[idx, , drop = FALSE]))
+}
+
+g   <- refs$gtex_snrna
+lum <- grepl("luminal", g$cell_state)
+lum_check <- data.frame(cell_state = g$cell_state[lum],
+                        hr  = marker_score(g, c("ESR1", "PGR", "FOXA1", "ANKRD30A"))[lum],
+                        sec = marker_score(g, c("KIT", "ELF5", "SLPI", "LTF"))[lum]) |>
+  group_by(cell_state) |>
+  summarise(cells = n(), hormone_sensing = mean(hr), secretory = mean(sec)) |>
+  mutate(assigned = ifelse(hormone_sensing > secretory, "LumHR", "LumSec"))
+lum_check
+
+g$cell_type[lum] <- lum_check$assigned[match(g$cell_state[lum], lum_check$cell_state)]
+refs$gtex_snrna <- g
+
+# drop cells without a shared label (KTB scRNA "endocrine cell")
+refs <- lapply(refs, function(x) x[, !is.na(x$cell_type)])
+```
+
+## 5. Composition of each reference
+
+```{r composition}
+composition <- bind_rows(lapply(refs, function(x)
+  as.data.frame(colData(x)) |> count(dataset, cell_type, name = "cells"))) |>
+  tidyr::pivot_wider(names_from = dataset, values_from = cells, values_fill = 0)
+
+write.csv(composition, here("results/tables/04_reference_composition.csv"), row.names = FALSE)
+composition
+
+samples <- sapply(refs, function(x) length(unique(x$sample)))
+samples
+```
+
+## 6. Figure S3: marker check of the shared labels
+
+Dot size = percentage of cells expressing the gene; colour = mean log-normalised expression. Each label should light up only its own markers in every reference.
+
+```{r figure, fig.width = 11, fig.height = 6}
+markers <- c(LumHR = "ESR1", LumHR = "PGR", LumHR = "ANKRD30A",
+             LumSec = "KIT", LumSec = "ELF5", LumSec = "SLPI",
+             Basal = "KRT14", Basal = "KRT5", Basal = "OXTR",
+             Adipocyte = "ADIPOQ", Adipocyte = "PLIN1",
+             Fibroblast = "DCN", Fibroblast = "LUM",
+             Endothelial = "PECAM1", Endothelial = "VWF",
+             Pericyte = "RGS5", Pericyte = "KCNJ8",
+             Myeloid = "CD163", Myeloid = "CD68",
+             "T cell" = "CD3E", "B cell" = "MS4A1")
+type_order <- unique(names(markers))
+
+dots <- bind_rows(lapply(refs, function(x) {
+  idx <- match(markers, rowData(x)$symbol)
+  lc  <- logcounts(x)[idx[!is.na(idx)], , drop = FALSE]
+  rownames(lc) <- markers[!is.na(idx)]
+  bind_rows(lapply(split(seq_len(ncol(x)), x$cell_type), function(cells) {
+    m <- as.matrix(lc[, cells, drop = FALSE])
+    data.frame(gene = rownames(m), mean = rowMeans(m), pct = 100 * rowMeans(m > 0))
+  }), .id = "cell_type") |> mutate(dataset = x$dataset[1])
+})) |>
+  mutate(gene = factor(gene, levels = unique(markers)),
+         cell_type = factor(cell_type, levels = rev(type_order)))
+
+p <- ggplot(dots, aes(gene, cell_type, size = pct, colour = mean)) +
+  geom_point() +
+  facet_wrap(~ dataset, nrow = 1) +
+  scale_size_area(max_size = 4, name = "% expressing") +
+  scale_colour_gradient(low = "grey90", high = "#B5455B", name = "Mean log\nexpression") +
+  labs(x = NULL, y = NULL) +
+  theme_bw(base_size = 9) +
+  theme(axis.text.x = element_text(angle = 90, hjust = 1, vjust = 0.5, face = "italic"),
+        panel.grid = element_blank())
+p
+ggsave(here("figures/Supplementary/S3_reference_markers.pdf"), p, width = 11, height = 6)
+ggsave(here("figures/Supplementary/S3_reference_markers.png"), p, width = 11, height = 6, dpi = 600)
+```
+
+## 7. Save
+
+Raw counts and labels only (log values are recomputed when needed).
+
+Overwrites the files from section 3 with the final labels (GTEx luminal assignment, unlabelled cells removed).
+
+```{r save}
+for (n in names(refs)) {
+  x <- refs[[n]]
+  logcounts(x) <- NULL
+  saveRDS(x, out_file(n))
+}
+list.files(here("data/processed"), pattern = "^04_ref_")
+```
+
+```{r versions}
+sessionInfo()
+```

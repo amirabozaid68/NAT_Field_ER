@@ -1,0 +1,226 @@
+---
+title: "03 Single-cell reference: CELLxGENE inventory, download and donor metadata"
+output: html_document
+---
+
+**Part 1** lists every breast dataset on CELLxGENE (cells, donors, disease labels, cells or nuclei, file size).
+
+**Part 2** downloads the four healthy-donor reference datasets chosen from that list and reads their cell metadata only (not the expression matrices), to set donor exclusion rules before any reference is built:
+
+| Name | Dataset | Use |
+|---|---|---|
+| hbca_snrna | HBCA snRNA, Kumar 2023 (117,346 nuclei, 20 donors) | Main deconvolution reference (contains adipocytes) |
+| gtex_snrna | GTEx cross-tissue snRNA, breast nuclei only | Second reference, same tissue source as GTEx bulk |
+| ktb_snrna | Komen Tissue Bank snRNA (51,367 nuclei, 16 donors) | Third reference, truly healthy donors |
+| ktb_scrna | Bhat-Nakshatri 2021 scRNA (31,696 cells, 7 donors) | Truly healthy check for Aim 2 |
+
+```{r install}
+if (!grepl("renv", .libPaths()[1]))
+  stop("renv library not active. Restart R from NAT_Field_ER.Rproj.")
+
+pkgs <- c("cellxgenedp", "anndataR", "rhdf5")
+missing <- setdiff(pkgs, rownames(installed.packages()))
+if (length(missing) > 0) {
+  BiocManager::install(missing, ask = FALSE, update = FALSE)
+  renv::snapshot(type = "all", prompt = FALSE, force = TRUE)
+}
+```
+
+```{r options, include = FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE)
+```
+
+```{r packages}
+library(here)
+library(cellxgenedp)
+library(anndataR)
+library(dplyr)
+```
+
+# Part 1. Inventory
+
+## 1. CELLxGENE catalogue
+
+```{r catalogue}
+# cellxgenedp 1.18.0 cannot parse CELLxGENE's current date format (published_at).
+# The dates are not needed here, so its internal date converter is replaced
+# by one that keeps them as text. Nothing else in the package changes.
+assignInNamespace(".timestamp_to_date", function(x) x, ns = "cellxgenedp")
+
+cxg <- db()
+
+ds   <- datasets(cxg)
+cols <- collections(cxg)
+fls  <- files(cxg)
+
+# column names, in case a later chunk needs adjusting
+list(datasets = names(ds), collections = names(cols), files = names(fls))
+```
+
+## 2. Breast datasets
+
+```{r breast}
+# each entry is a list of records (label + ontology id); collect the labels
+labels <- function(x) vapply(x, function(e)
+  paste(sort(unique(vapply(e, function(r) r$label, ""))), collapse = "; "), "")
+
+breast <- ds |>
+  filter(facets_filter(tissue, "label", "breast", exact = FALSE)) |>
+  mutate(diseases = labels(disease),
+         assays   = labels(assay),
+         sexes    = labels(sex),
+         n_donors = lengths(donor_id))
+
+h5ad_size <- fls |>
+  filter(filetype == "H5AD") |>
+  transmute(dataset_id, h5ad_GB = round(filesize / 1e9, 2))
+
+inventory <- breast |>
+  left_join(select(cols, collection_id, collection = name), by = "collection_id") |>
+  left_join(h5ad_size, by = "dataset_id") |>
+  select(collection, title, cell_count, n_donors, suspension_type,
+         assays, diseases, sexes, h5ad_GB, dataset_id, collection_id) |>
+  # suspension_type is a plain list of words ("cell", "nucleus"), not labelled entries
+  mutate(suspension_type = vapply(suspension_type,
+                                  function(e) paste(sort(unique(unlist(e))), collapse = "; "), "")) |>
+  arrange(collection, desc(cell_count))
+
+write.csv(inventory, here("results/tables/03_sc_breast_inventory.csv"), row.names = FALSE)
+nrow(inventory)
+```
+
+## 3. Datasets with healthy tissue
+
+```{r normal}
+inventory |>
+  filter(grepl("normal", diseases)) |>
+  select(collection, title, cell_count, n_donors, suspension_type, diseases, h5ad_GB)
+```
+
+# Part 2. Download and donor metadata
+
+## 4. Download the four reference datasets (about 3 GB)
+
+Files go to `data/raw/singlecell/cellxgene` on D:. Already downloaded files are not downloaded again.
+
+```{r download}
+refs <- tibble::tribble(
+  ~name,        ~dataset_id,
+  "hbca_snrna", "7f08cbcc-5790-4576-8478-10e9a999b316",
+  "gtex_snrna", "4ed927e9-c099-49af-b8ce-a2652d069333",
+  "ktb_snrna",  "61af564d-e5ea-4d34-a0f3-2668a00db376",
+  "ktb_scrna",  "de985818-285f-4f59-9dbd-d74968fddba3"
+)
+
+cache_dir <- here("data/raw/singlecell/cellxgene")
+dir.create(cache_dir, recursive = TRUE, showWarnings = FALSE)
+
+to_get <- fls |>
+  filter(filetype == "H5AD", dataset_id %in% refs$dataset_id) |>
+  left_join(refs, by = "dataset_id") |>
+  mutate(path = file.path(cache_dir, paste0(name, ".h5ad")))
+
+# Download straight to D: (no temporary copy on C:). A file is skipped only
+# if it is already complete, so a failed download can simply be rerun.
+options(timeout = 3600)
+for (i in seq_len(nrow(to_get))) {
+  complete <- file.exists(to_get$path[i]) && file.size(to_get$path[i]) == to_get$filesize[i]
+  if (!complete) download.file(to_get$url[i], to_get$path[i], mode = "wb")
+}
+
+paths <- setNames(to_get$path, to_get$name)
+data.frame(file = basename(paths), GB = round(file.size(paths) / 1e9, 2),
+           complete = file.size(paths) == to_get$filesize)
+```
+
+## 5. Read cell metadata only
+
+```{r obs}
+obs <- lapply(paths, function(p) read_h5ad(p, as = "HDF5AnnData")$obs)
+
+# GTEx snRNA covers several tissues; keep breast nuclei only
+obs$gtex_snrna <- obs$gtex_snrna[obs$gtex_snrna$tissue == "breast", ]
+
+saveRDS(obs, here("data/processed/03_reference_obs.rds"))
+sapply(obs, nrow)
+```
+
+## 6. What each dataset records about its donors
+
+Column names show which author fields exist (for example surgical procedure, risk status, menopause, parity, BMI).
+
+```{r obs-columns}
+lapply(obs, names)
+```
+
+## 7. Donors
+
+```{r donors}
+donors <- bind_rows(lapply(names(obs), function(n)
+  obs[[n]] |>
+    count(donor_id, development_stage, self_reported_ethnicity, name = "cells") |>
+    mutate(dataset = n, .before = 1)))
+
+write.csv(donors, here("results/tables/03_reference_donors.csv"), row.names = FALSE)
+donors |> count(dataset, name = "n_donors")
+```
+
+## 8. Cell types per dataset
+
+Checks that adipocytes and the main breast cell types are present in each reference.
+
+```{r cell-types}
+cell_types <- bind_rows(lapply(names(obs), function(n)
+  obs[[n]] |> count(cell_type, name = "cells") |> mutate(dataset = n, .before = 1)))
+
+write.csv(cell_types, here("results/tables/03_reference_cell_types.csv"), row.names = FALSE)
+tidyr::pivot_wider(cell_types, names_from = dataset, values_from = cells, values_fill = 0)
+```
+
+## 9. Fields for donor filtering and fine cell labels
+
+Values that decide (a) which donors count as healthy and (b) which label splits luminal cells into LumHR and LumSec.
+
+```{r fields}
+if (!exists("obs")) obs <- readRDS(here("data/processed/03_reference_obs.rds"))
+
+# one row per donor with the donor-level fields of each dataset
+donor_fields <- list(
+  hbca_snrna = c("procedure_group", "reported_diseases", "donor_menopausal_status", "age_group", "tissue_location"),
+  ktb_snrna  = c("Pool", "Group", "reported_diseases", "donor_menopausal_status", "donor_age"),
+  gtex_snrna = c("Age_bin", "Sample Ischemic Time (mins)", "RIN score from Frozen tissue Aliquot"),
+  ktb_scrna  = c("family_history_breast_cancer", "tyrer_cuzick_lifetime_risk", "donor_BMI_at_collection")
+)
+
+donor_tables <- lapply(names(donor_fields), function(n)
+  obs[[n]] |>
+    count(donor_id, across(all_of(donor_fields[[n]])), name = "cells"))
+names(donor_tables) <- names(donor_fields)
+donor_tables
+
+# fine cell-type labels from the authors
+label_fields <- list(
+  hbca_snrna = "author_cell_type",
+  ktb_snrna  = "author_cell_type",
+  gtex_snrna = "Granular cell type",
+  ktb_scrna  = "author_cell_type"
+)
+
+label_tables <- lapply(names(label_fields), function(n)
+  obs[[n]] |> count(cell_type, label = .data[[label_fields[[n]]]], name = "cells"))
+names(label_tables) <- names(label_fields)
+label_tables
+
+# save both lists as long csv tables (one row per dataset x entry)
+save_long <- function(lst, file) {
+  out <- bind_rows(lapply(names(lst), function(n)
+    mutate(lst[[n]], across(everything(), as.character), dataset = n, .before = 1)))
+  write.csv(out, file, row.names = FALSE)
+}
+save_long(donor_tables, here("results/tables/03_reference_donor_fields.csv"))
+save_long(label_tables, here("results/tables/03_reference_author_labels.csv"))
+```
+
+```{r versions}
+sessionInfo()
+```

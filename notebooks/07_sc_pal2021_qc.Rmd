@@ -1,0 +1,262 @@
+---
+title: "07 Single-cell data (Pal et al. 2021, GSE161529): download, quality control and cell-type labels"
+output: html_document
+---
+
+Aim 2 compares non-malignant LumHR cells inside ER+ tumour specimens with LumHR cells from healthy donors, with the patient as the unit. Both come from one study (Pal et al. 2021, EMBO J, GSE161529), so laboratory, dissociation protocol and platform (10x Genomics 3') are shared.
+
+**Samples used**
+
+- Healthy: women without breast cancer (reduction mammoplasty). "Total" libraries (all cells) for the main analysis, "Epithelial" libraries (sorted epithelium) for sensitivity.
+- ER+ tumour: primary ER+ tumours, "Total" libraries.
+- Excluded: male tumours, involved lymph nodes, the PR+ tumour, donor 0064 (listed as both a healthy donor and an ER+ patient), patient 0114 (ER+ and triple-negative tumours), BRCA1 carriers, HER2+ and triple-negative tumours.
+
+This gives 22 healthy libraries (16 donors, 12 of them with a Total library) and 16 ER+ libraries (15 patients, patient 0029 has two). About 1.3 GB to download.
+
+**Steps per library**, one at a time to stay within laptop memory:
+
+1. Read the filtered count matrix deposited by the authors.
+2. Quality control by median absolute deviations within each library (low counts, few genes, high mitochondrial fraction, 3 MADs), with floors of 200 genes and 25% mitochondrial reads.
+3. Doublets with scDblFinder.
+4. Cell-type labels with SingleR trained on the HBCA single-nucleus reference from notebook 04 (Wilcoxon marker selection, recommended for single-cell references). Low-confidence calls are pruned and left unassigned.
+
+Malignant cells are separated from non-malignant ones in notebook 08 by copy-number inference. Here, tumour cells are expected to receive epithelial labels, mostly LumHR.
+
+Limitations: the authors deposited filtered matrices only, so ambient RNA correction with empty droplets (SoupX) is not possible. The HBCA reference has no B or plasma cell label, so those cells fall into T cell or Unassigned. This does not affect the epithelial analysis.
+
+```{r install}
+if (!grepl("renv", .libPaths()[1]))
+  stop("renv library not active. Restart R from NAT_Field_ER.Rproj.")
+missing <- setdiff(c("SingleR", "scDblFinder", "scuttle"), rownames(installed.packages()))
+if (length(missing)) {
+  BiocManager::install(missing, ask = FALSE, update = FALSE)
+  renv::snapshot(type = "all", prompt = FALSE, force = TRUE)
+}
+```
+
+```{r options, include = FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE)
+```
+
+```{r packages}
+library(here)
+library(SingleCellExperiment)
+library(scuttle)
+library(scDblFinder)
+library(SingleR)
+library(Matrix)
+library(ggplot2)
+library(dplyr)
+
+pal_dir  <- here("data/raw/singlecell/pal2021")
+out_dir  <- here("data/processed/07_pal")
+fig_dir  <- here("figures/Supplementary")
+dir.create(pal_dir, showWarnings = FALSE, recursive = TRUE)
+dir.create(out_dir, showWarnings = FALSE, recursive = TRUE)
+dir.create(fig_dir, showWarnings = FALSE, recursive = TRUE)
+```
+
+## 1. Sample sheet
+
+`GSE161529_sample_sheet.csv` was built from the GEO record (one row per library, with patient, cancer type, cell population and menopausal status). Put it in `data/raw/singlecell/pal2021`.
+
+```{r samples}
+sheet <- read.csv(file.path(pal_dir, "GSE161529_sample_sheet.csv"), colClasses = "character")
+sheet$donor <- sub("\\..*$", "", sheet$patient)   # 0230.16 and 0230.17 are one donor
+
+tumour_donors <- sheet$donor[sheet$cancer_type != "Normal"]
+other_types   <- sheet$donor[!sheet$cancer_type %in% c("Normal", "ER+ tumour")]
+
+samples <- sheet |>
+  filter(sex == "Female",
+         (cancer_type == "Normal" & !donor %in% tumour_donors) |
+         (cancer_type == "ER+ tumour" & population == "Total" & !donor %in% other_types)) |>
+  mutate(group = ifelse(cancer_type == "Normal", "Healthy", "ER+ tumour"),
+         library_type = ifelse(population == "Epithelial", "Epithelial", "Total"))
+
+samples |> count(group, library_type, name = "libraries")
+samples |> group_by(group) |> summarise(donors = n_distinct(donor))
+write.csv(samples, here("results/tables/07_pal_samples_used.csv"), row.names = FALSE)
+```
+
+## 2. Download
+
+Each library has a matrix and a barcode file on GEO. Files already downloaded completely are skipped, so the chunk can be rerun after an interruption.
+
+```{r download}
+options(timeout = 3600)
+geo_get <- function(url, dest) {
+  if (file.exists(dest) && file.size(dest) > 0) return(invisible(TRUE))
+  tmp <- paste0(dest, ".part")
+  ok <- tryCatch(download.file(url, tmp, mode = "wb", quiet = TRUE) == 0, error = function(e) FALSE)
+  if (ok) file.rename(tmp, dest) else { unlink(tmp); message("FAILED: ", basename(dest)) }
+  Sys.sleep(0.5)   # be gentle with NCBI's server
+  invisible(ok)
+}
+
+geo_get("https://ftp.ncbi.nlm.nih.gov/geo/series/GSE161nnn/GSE161529/suppl/GSE161529_features.tsv.gz",
+        file.path(pal_dir, "GSE161529_features.tsv.gz"))
+
+for (i in seq_len(nrow(samples))) {
+  gsm <- samples$gsm[i]
+  for (kind in c("matrix.mtx.gz", "barcodes.tsv.gz")) {
+    f <- paste0(gsm, "_", samples$stem[i], "-", kind)
+    geo_get(paste0("https://ftp.ncbi.nlm.nih.gov/geo/samples/", substr(gsm, 1, 7), "nnn/",
+                   gsm, "/suppl/", f), file.path(pal_dir, f))
+  }
+}
+
+expected <- c(paste0(samples$gsm, "_", samples$stem, "-matrix.mtx.gz"),
+              paste0(samples$gsm, "_", samples$stem, "-barcodes.tsv.gz"))
+c(expected = length(expected), present = sum(file.exists(file.path(pal_dir, expected))))
+```
+
+## 3. SingleR reference
+
+The HBCA single-nucleus reference from notebook 04, at most 2,000 cells per cell type.
+
+```{r reference}
+features <- read.delim(file.path(pal_dir, "GSE161529_features.tsv.gz"), header = FALSE)
+features$id <- sub("\\..*$", "", features$V1)
+symbol <- setNames(features$V2, features$id)
+
+ref <- readRDS(here("data/processed/04_ref_hbca_snrna.rds"))
+set.seed(1)
+idx <- unlist(lapply(split(seq_len(ncol(ref)), ref$cell_type), function(i)
+  if (length(i) > 2000) sample(i, 2000) else i))
+ref <- ref[intersect(rownames(ref), features$id), idx]
+ref <- logNormCounts(ref)
+
+trained <- trainSingleR(ref, labels = ref$cell_type, de.method = "wilcox", de.n = 50,
+                        aggr.ref = TRUE)
+table(ref$cell_type)
+ref_genes <- rownames(ref)   # SingleR needs the test genes in this exact order
+rm(ref); invisible(gc())
+```
+
+## 4. Quality control, doublets and labels per library
+
+```{r per_library}
+markers <- c("ESR1", "PGR", "ANKRD30A", "KIT", "ELF5", "KRT14", "KRT5", "ACTA2",
+             "ADIPOQ", "PLIN1", "DCN", "LUM", "PECAM1", "VWF", "RGS5", "CD163",
+             "CD68", "CD3E", "MS4A1", "JCHAIN")
+markers    <- markers[markers %in% symbol]
+marker_ids <- names(symbol)[match(markers, symbol)]
+
+process_library <- function(i) {
+  s   <- samples[i, ]
+  out  <- file.path(out_dir, paste0(s$stem, ".rds"))
+  summ_file <- sub("\\.rds$", "_summary.rds", out)
+  if (file.exists(summ_file)) return(readRDS(summ_file))   # library already finished
+
+  base <- file.path(pal_dir, paste0(s$gsm, "_", s$stem))
+  m  <- as(readMM(paste0(base, "-matrix.mtx.gz")), "CsparseMatrix")
+  bc <- readLines(gzfile(paste0(base, "-barcodes.tsv.gz")))
+  stopifnot(nrow(m) == nrow(features), ncol(m) == length(bc))
+  rownames(m) <- features$id
+  colnames(m) <- paste(s$stem, bc, sep = "_")
+  m <- m[!duplicated(rownames(m)), ]
+  sce <- SingleCellExperiment(list(counts = m))
+  n_raw <- ncol(sce)
+
+  # quality control within the library
+  qc <- perCellQCMetrics(sce, subsets = list(mito = grepl("^MT-", symbol[rownames(sce)])))
+  low_lib   <- isOutlier(qc$sum, log = TRUE, type = "lower", nmads = 3)
+  low_genes <- isOutlier(qc$detected, log = TRUE, type = "lower", nmads = 3) | qc$detected < 200
+  high_mito <- isOutlier(qc$subsets_mito_percent, type = "higher", nmads = 3) |
+               qc$subsets_mito_percent > 25
+  keep <- !(low_lib | low_genes | high_mito)
+  sce <- sce[, keep]
+  colData(sce) <- cbind(colData(sce), qc[keep, c("sum", "detected", "subsets_mito_percent")])
+
+  # doublets
+  set.seed(1)
+  sce <- scDblFinder(sce, verbose = FALSE)
+  n_dbl <- sum(sce$scDblFinder.class == "doublet")
+  sce <- sce[, sce$scDblFinder.class == "singlet"]
+
+  # labels
+  sce <- logNormCounts(sce)
+  pred <- classifySingleR(sce[ref_genes, ], trained)
+  sce$label       <- ifelse(is.na(pred$pruned.labels), "Unassigned", pred$pruned.labels)
+  sce$label_delta <- pred$delta.next
+
+  sce$sample <- s$stem; sce$gsm <- s$gsm; sce$donor <- s$donor
+  sce$group <- s$group; sce$library_type <- s$library_type
+  rowData(sce)$symbol <- symbol[rownames(sce)]
+  saveRDS(sce, out)
+
+  # marker summary per label for the validation figure
+  lc  <- logcounts(sce)[marker_ids, , drop = FALSE]
+  lab <- sce$label
+  mk  <- do.call(rbind, lapply(split(seq_along(lab), lab), function(j)
+    data.frame(label = lab[j[1]], gene = markers, n = length(j),
+               sum_log = rowSums(lc[, j, drop = FALSE]),
+               n_pos = rowSums(lc[, j, drop = FALSE] > 0))))
+  summ <- list(qc = data.frame(sample = s$stem, donor = s$donor, group = s$group,
+                               library_type = s$library_type, cells_raw = n_raw,
+                               low_library = sum(low_lib), low_genes = sum(low_genes),
+                               high_mito = sum(high_mito), doublets = n_dbl,
+                               cells_kept = ncol(sce)),
+               labels = data.frame(sample = s$stem, as.data.frame(table(label = sce$label))),
+               markers = cbind(sample = s$stem, group = s$group, mk))
+  saveRDS(summ, summ_file)
+  rm(sce, m, lc); invisible(gc())
+  summ
+}
+
+summaries <- lapply(seq_len(nrow(samples)), function(i) {
+  message(i, "/", nrow(samples), " ", samples$stem[i])
+  process_library(i)
+})
+
+qc_table <- do.call(rbind, lapply(summaries, `[[`, "qc"))
+write.csv(qc_table, here("results/tables/07_pal_qc_summary.csv"), row.names = FALSE)
+qc_table
+```
+
+## 5. Cell-type composition per library
+
+```{r labels}
+lab_table <- do.call(rbind, lapply(summaries, `[[`, "labels")) |>
+  left_join(select(samples, stem, donor, group, library_type), by = c("sample" = "stem"))
+write.csv(lab_table, here("results/tables/07_pal_label_counts.csv"), row.names = FALSE)
+
+lab_table |>
+  group_by(group, library_type, label) |>
+  summarise(cells = sum(Freq), .groups = "drop") |>
+  tidyr::pivot_wider(names_from = c(group, library_type), values_from = cells, values_fill = 0)
+```
+
+## 6. Figure S5: marker check of SingleR labels
+
+Mean log-expression and percentage of expressing cells, pooled over libraries within each group.
+
+```{r figS5, fig.width = 11, fig.height = 6}
+mk <- do.call(rbind, lapply(summaries, `[[`, "markers")) |>
+  group_by(group, label, gene) |>
+  summarise(mean_log = sum(sum_log) / sum(n), pct = 100 * sum(n_pos) / sum(n), .groups = "drop") |>
+  mutate(gene = factor(gene, levels = markers),
+         label = factor(label, levels = rev(c("LumHR", "LumSec", "Basal", "Adipocyte", "Fibroblast",
+                                             "Endothelial", "Pericyte", "Myeloid", "T cell",
+                                             "Unassigned"))))
+
+p <- ggplot(mk, aes(gene, label, size = pct, colour = mean_log)) +
+  geom_point() +
+  facet_wrap(~ group) +
+  scale_colour_gradient(low = "grey90", high = "#B5455B", name = "Mean log\nexpression") +
+  scale_size_area(max_size = 5, name = "% expressing") +
+  labs(x = NULL, y = NULL) +
+  theme_bw(base_size = 10) +
+  theme(axis.text.x = element_text(angle = 90, hjust = 1, vjust = 0.5, face = "italic"),
+        panel.grid = element_blank())
+p
+ggsave(file.path(fig_dir, "S5_pal_label_markers.pdf"), p, width = 11, height = 6)
+ggsave(file.path(fig_dir, "S5_pal_label_markers.png"), p, width = 11, height = 6, dpi = 600)
+```
+
+## 7. Session
+
+```{r session}
+sessionInfo()
+```

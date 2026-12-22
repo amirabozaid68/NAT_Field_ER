@@ -1,0 +1,231 @@
+---
+title: "05 Deconvolution: cell-type fractions and cell-type-specific expression (BayesPrism via InstaPrism)"
+output: html_document
+---
+
+Bulk samples: GTEx healthy breast (174) and TCGA NAT (77), raw counts. Tumours are not deconvolved here: the healthy references contain no malignant cells, so tumour cells would be forced into LumHR and LumSec. They are handled later with a reference that includes malignant cells.
+
+Method: BayesPrism model, run with InstaPrism (fixed-point re-implementation of BayesPrism's Gibbs sampling; nearly identical results, much faster). BayesPrism's own functions prepare the reference.
+
+Two runs per reference:
+
+- **Marker genes**: cell-type fractions. Marker genes reduce the effect of platform differences (single-nucleus reference, whole-tissue bulk).
+- **All retained protein-coding genes** (HBCA only): cell-type-specific expression (Z) for the decomposition in notebook 06.
+
+Gene cleanup follows BayesPrism's recommendation (ribosomal, mitochondrial-ribosomal, chrM, MALAT1, chrY removed; genes in at least 5 cells). chrX genes are kept: all donors are female, so chrX does not confound, and it holds relevant genes such as AR.
+
+```{r install}
+if (!grepl("renv", .libPaths()[1]))
+  stop("renv library not active. Restart R from NAT_Field_ER.Rproj.")
+stopifnot(nzchar(Sys.which("make")))   # Rtools needed to build the GitHub packages
+
+if (!requireNamespace("remotes", quietly = TRUE)) utils::install.packages("remotes")
+
+# BayesPrism and InstaPrism are installed from ZIP files downloaded in the browser
+# (GitHub's automated download address is blocked on this network):
+#   https://github.com/Danko-Lab/BayesPrism   -> Code -> Download ZIP
+#   https://github.com/humengying0907/InstaPrism -> Code -> Download ZIP
+# Both ZIPs go in data/raw/packages
+pkg_dir <- here::here("data/raw/packages")
+
+# folder inside the unzipped files whose DESCRIPTION belongs to package `name`
+find_pkg <- function(name) {
+  desc <- list.files(pkg_dir, pattern = "^DESCRIPTION$", recursive = TRUE, full.names = TRUE)
+  hit  <- desc[vapply(desc, function(d)
+    any(grepl(paste0("^Package: *", name, " *$"), readLines(d, warn = FALSE))), logical(1))]
+  dirname(hit[1])
+}
+
+for (p in c("BayesPrism", "InstaPrism")) if (!requireNamespace(p, quietly = TRUE)) {
+  zip <- list.files(pkg_dir, pattern = paste0("^", p, ".*\\.zip$"), full.names = TRUE)
+  if (length(zip) == 0) stop(p, " ZIP not found in ", pkg_dir)
+  unzip(zip[1], exdir = pkg_dir)
+  remotes::install_local(find_pkg(p), upgrade = "never", repos = BiocManager::repositories())
+}
+
+renv::snapshot(type = "all", prompt = FALSE, force = TRUE)
+```
+
+```{r options, include = FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE)
+```
+
+```{r packages}
+library(here)
+library(SingleCellExperiment)
+library(edgeR)
+library(BayesPrism)
+library(InstaPrism)
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+
+n_cores <- 1   # parallel workers on Windows each copy the reference matrix and run out of memory
+group_cols <- c(Healthy = "#4C9A7A", NAT = "#E0A458")
+```
+
+## 1. Bulk input
+
+```{r bulk}
+bulk <- readRDS(here("data/processed/02_bulk_qc.rds"))
+dge  <- bulk$dge
+samples <- dge$samples |>
+  tibble::rownames_to_column("sample_id") |>
+  filter(group %in% c("Healthy", "NAT"))
+
+# unversioned Ensembl IDs to match the single-cell references; drop chrY PAR copies
+ids <- sub("\\..*$", "", dge$genes$gene_id)
+ok  <- !grepl("_PAR_Y", dge$genes$gene_id) & !duplicated(ids)
+
+bk <- t(dge$counts[ok, samples$sample_id])   # samples x genes, raw counts
+colnames(bk) <- ids[ok]
+dim(bk)
+```
+
+## 2. Reference preparation
+
+At most 1,000 cells per cell type are sampled at random across donors. BayesPrism uses the summed profile of each cell type, and 1,000 cells already give a stable profile, while the dense matrices it needs stay within laptop memory. The matrix is kept sparse until the last step, and each intermediate copy is removed as soon as the next one exists.
+
+```{r prepare}
+build_prism <- function(name, markers = TRUE, max_per_type = 1000) {
+  sce <- readRDS(here("data/processed", paste0("04_ref_", name, ".rds")))
+  set.seed(1)
+  idx <- unlist(lapply(split(seq_len(ncol(sce)), sce$cell_type), function(i)
+    if (length(i) > max_per_type) sample(i, max_per_type) else i))
+  sce   <- sce[intersect(rownames(sce), colnames(bk)), idx]
+  type  <- sce$cell_type
+  state <- sce$cell_state
+  sc    <- as.matrix(t(counts(sce)))
+  rm(sce); invisible(gc())
+
+  # genes kept here are detected in at least 5 cells
+  sc <- cleanup.genes(input = sc, input.type = "count.matrix", species = "hs",
+                      gene.group = c("Rb", "Mrp", "other_Rb", "chrM", "MALAT1", "chrY"),
+                      exp.cells = 5)
+  invisible(gc())
+  if (markers) {
+    stat <- get.exp.stat(sc.dat = sc, cell.type.labels = type, cell.state.labels = state,
+                         pseudo.count = 0.1, cell.count.cutoff = 50, n.cores = n_cores)
+    sc <- select.marker(sc.dat = sc, stat = stat, pval.max = 0.01, lfc.min = 0.1)
+    rm(stat); invisible(gc())
+  }
+  new.prism(reference = sc, mixture = bk, input.type = "count.matrix",
+            cell.type.labels = type, cell.state.labels = state,
+            key = NULL, outlier.cut = 0.01, outlier.fraction = 0.1)
+}
+```
+
+## 3. Run InstaPrism
+
+Results are saved after each run, so a rerun skips finished references. `n.core = 1` for InstaPrism, because forked parallel processing is not available on Windows.
+
+```{r run}
+out <- function(x) here("data/processed", paste0("05_", x, ".rds"))
+
+runs <- list(hbca_markers = list(ref = "hbca_snrna", markers = TRUE),
+             hbca_all     = list(ref = "hbca_snrna", markers = FALSE),
+             ktb_markers  = list(ref = "ktb_snrna",  markers = TRUE),
+             gtex_markers = list(ref = "gtex_snrna", markers = TRUE))
+
+for (r in names(runs)) {
+  if (file.exists(out(r))) next
+  prism <- build_prism(runs[[r]]$ref, markers = runs[[r]]$markers)
+  invisible(gc())
+  res <- InstaPrism(input_type = "prism", prismObj = prism, n.core = 1)
+  saveRDS(res, out(r))
+  rm(prism, res); invisible(gc())
+}
+```
+
+## 4. Cell-type fractions
+
+```{r fractions}
+theta <- bind_rows(lapply(names(runs), function(r) {
+  th <- t(readRDS(out(r))@Post.ini.ct@theta)            # samples x cell types
+  as.data.frame(th) |>
+    tibble::rownames_to_column("sample_id") |>
+    pivot_longer(-sample_id, names_to = "cell_type", values_to = "fraction") |>
+    mutate(run = r)
+})) |>
+  left_join(select(samples, sample_id, group), by = "sample_id")
+
+write.csv(theta, here("results/tables/05_cell_fractions.csv"), row.names = FALSE)
+
+theta |>
+  filter(run == "hbca_markers") |>
+  group_by(cell_type, group) |>
+  summarise(median = round(median(fraction), 3), .groups = "drop") |>
+  pivot_wider(names_from = group, values_from = median)
+```
+
+## 5. Cell-type-specific expression (HBCA, all genes)
+
+```{r z}
+Z <- get_Z_array(readRDS(out("hbca_all")))   # samples x genes x cell types
+saveRDS(Z, out("Z_hbca"))
+dim(Z)
+```
+
+## 6. Figure 1B: cell-type fractions, healthy and NAT
+
+Main reference (HBCA, marker genes). Statistics are tested in notebook 06 with covariates.
+
+```{r fig1b, fig.width = 8, fig.height = 4}
+type_order <- c("Adipocyte", "Fibroblast", "Endothelial", "Pericyte", "Myeloid",
+                "T cell", "Basal", "LumSec", "LumHR")
+
+p1 <- theta |>
+  filter(run == "hbca_markers") |>
+  mutate(cell_type = factor(cell_type, levels = type_order)) |>
+  ggplot(aes(cell_type, fraction, fill = group)) +
+  geom_boxplot(outlier.size = 0.4, width = 0.7, position = position_dodge(0.8)) +
+  scale_fill_manual(values = group_cols, name = NULL) +
+  labs(x = NULL, y = "Estimated fraction of bulk expression",
+       title = "B  Cell-type fractions, healthy breast and NAT (HBCA reference)") +
+  theme_classic(base_size = 10) +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1), legend.position = "top")
+p1
+ggsave(here("figures/Fig1_bulk_decomposition/Fig1B_fractions.pdf"), p1, width = 8, height = 4)
+ggsave(here("figures/Fig1_bulk_decomposition/Fig1B_fractions.png"), p1, width = 8, height = 4, dpi = 600)
+dir.create(here("results/figure_objects"), showWarnings = FALSE, recursive = TRUE)
+saveRDS(p1, here("results/figure_objects/Fig1B_fractions.rds"))   # used by notebook 06 to assemble Figure 1
+```
+
+## 7. Figure S4: agreement between references
+
+Correlation of each sample's estimated fraction between HBCA and the two independent references, per shared cell type.
+
+```{r figS4, fig.width = 7, fig.height = 3.5}
+wide <- theta |>
+  filter(run %in% c("hbca_markers", "ktb_markers", "gtex_markers")) |>
+  select(sample_id, cell_type, run, fraction) |>
+  pivot_wider(names_from = run, values_from = fraction)
+
+agreement <- bind_rows(
+  wide |> filter(!is.na(ktb_markers)) |> group_by(cell_type) |>
+    summarise(r = cor(hbca_markers, ktb_markers, method = "spearman")) |>
+    mutate(comparison = "HBCA vs KTB"),
+  wide |> filter(!is.na(gtex_markers)) |> group_by(cell_type) |>
+    summarise(r = cor(hbca_markers, gtex_markers, method = "spearman")) |>
+    mutate(comparison = "HBCA vs GTEx")
+)
+write.csv(agreement, here("results/tables/05_reference_agreement.csv"), row.names = FALSE)
+
+p2 <- agreement |>
+  mutate(cell_type = factor(cell_type, levels = type_order)) |>
+  ggplot(aes(cell_type, r, fill = comparison)) +
+  geom_col(position = position_dodge(0.8), width = 0.7) +
+  geom_hline(yintercept = 0.7, linetype = "dashed", linewidth = 0.3) +
+  scale_fill_manual(values = c("HBCA vs KTB" = "#5B7DB1", "HBCA vs GTEx" = "#9C9C9C"), name = NULL) +
+  coord_cartesian(ylim = c(0, 1)) +
+  labs(x = NULL, y = expression("Spearman " * rho * " between references")) +
+  theme_classic(base_size = 10) +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1), legend.position = "top")
+p2
+ggsave(here("figures/Supplementary/S4_reference_agreement.pdf"), p2, width = 7, height = 3.5)
+ggsave(here("figures/Supplementary/S4_reference_agreement.png"), p2, width = 7, height = 3.5, dpi = 600)
+```
+
+```{r versions}
+sessionInfo()
+```

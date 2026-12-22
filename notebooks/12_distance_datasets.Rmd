@@ -1,0 +1,199 @@
+---
+title: "12 Distance from the tumour: two public datasets (supplement)"
+output: html_document
+---
+
+Two public datasets record where breast samples were taken relative to the tumour. This notebook tests whether they can measure the LumHR state of Figure 4 by distance, using the same read-out: each state gene minus the mean of the LumHR content genes (ANKRD30A, LYPD6B, STC2), on the log2 scale.
+
+- **GSE211729** (Lau et al. 2023, npj Breast Cancer). Clariom S microarray. Eight ER+ tumours, peri-tumoral tissue in three zones from the tumour edge (Zone 1, 1 to 3 cm; Zone 2, 3 to 5 cm; Zone 3, 5 to 7 cm), and tissue from three women without cancer. Processed data: the authors' RMA values (log2, one value per Ensembl gene).
+- **GSE72644** (Abdalla et al. 2017, Nature Communications). Agilent 4x44K microarray. Nine patients, four epithelial samples each: the tumour, the duct next to the tumour (D2), the same duct farther away (D1), and a duct on the other side of the nipple in the same breast (O1). Processed data: the authors' background-corrected, quantile-normalised log2 values. The cohort mixes breast cancer subtypes and ER status per sample is not given. The authors excluded six samples that failed their quality control (4_D1, 4_O1, 8b_T, 10_D1, 10_D2, 22_D1), and D2 contained atypical ductal hyperplasia or DCIS in patients 4, 9 and 14. Both are applied here.
+
+```{r options, include = FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE)
+```
+
+```{r packages}
+library(here)
+library(ggplot2)
+library(patchwork)
+library(tidyr)
+library(dplyr)
+
+raw_dir <- here("data/raw/bulk/distance")
+fig_dir <- here("figures/Supplementary")
+dir.create(raw_dir, showWarnings = FALSE, recursive = TRUE)
+content_genes <- c("ANKRD30A", "LYPD6B", "STC2")
+state_genes   <- c("ESR1", "PGR", "TMEM26", "MYB", "PDZK1", "TFF1")
+```
+
+## 1. Download
+
+```{r download}
+options(timeout = 3600)
+geo_get <- function(url, dest) {
+  if (file.exists(dest) && file.size(dest) > 0) return(invisible(TRUE))
+  tmp <- paste0(dest, ".part")
+  ok <- tryCatch(download.file(url, tmp, mode = "wb", quiet = TRUE) == 0, error = function(e) FALSE)
+  if (ok) file.rename(tmp, dest) else { unlink(tmp); message("FAILED: ", basename(dest)) }
+  Sys.sleep(0.5)
+  invisible(ok)
+}
+files <- c(
+  GSE211729 = "https://ftp.ncbi.nlm.nih.gov/geo/series/GSE211nnn/GSE211729/matrix/GSE211729_series_matrix.txt.gz",
+  GSE72644  = "https://ftp.ncbi.nlm.nih.gov/geo/series/GSE72nnn/GSE72644/matrix/GSE72644_series_matrix.txt.gz",
+  GSE72644_soft = "https://ftp.ncbi.nlm.nih.gov/geo/series/GSE72nnn/GSE72644/soft/GSE72644_family.soft.gz")
+for (f in files) geo_get(f, file.path(raw_dir, basename(f)))
+
+read_matrix <- function(path) {
+  l <- readLines(gzfile(path))
+  field <- function(key, tag = NULL) {
+    rows <- l[startsWith(l, key)]
+    if (!is.null(tag)) rows <- rows[grepl(tag, rows, fixed = TRUE)]
+    v <- gsub('"', "", strsplit(rows[1], "\t")[[1]][-1])
+    if (!is.null(tag)) sub("^[^:]*: ", "", v) else v
+  }
+  b <- which(l == "!series_matrix_table_begin"); e <- which(l == "!series_matrix_table_end")
+  x <- read.delim(text = l[(b + 1):(e - 1)], row.names = 1, check.names = FALSE)
+  list(x = as.matrix(x), field = field)
+}
+```
+
+## 2. GSE211729: is there LumHR tissue to measure?
+
+The ratio needs LumHR cells in the sample. KRT18 and EPCAM mark epithelium, ANKRD30A marks LumHR, ADIPOQ marks fat. The array background is taken as the median of all genes.
+
+```{r gse211729}
+g1 <- read_matrix(file.path(raw_dir, "GSE211729_series_matrix.txt.gz"))
+meta1 <- data.frame(gsm = g1$field("!Sample_geo_accession"), title = g1$field("!Sample_title"),
+                    tissue = g1$field("!Sample_characteristics_ch1", "tissue: "),
+                    patient = g1$field("!Sample_characteristics_ch1", "patient id: "),
+                    zone = g1$field("!Sample_characteristics_ch1", "distance zone from tumor edge: ")) |>
+  mutate(group = case_when(tissue == "Tumor" ~ "Tumour", zone == "NTB" ~ "No cancer",
+                           zone == "Zone1" ~ "1-3 cm", zone == "Zone2" ~ "3-5 cm", zone == "Zone3" ~ "5-7 cm"),
+         group = factor(group, levels = c("No cancer", "5-7 cm", "3-5 cm", "1-3 cm", "Tumour")))
+table(meta1$group)
+
+ens <- c(KRT18 = "ENSG00000111057", EPCAM = "ENSG00000119888", ADIPOQ = "ENSG00000181092",
+         ANKRD30A = "ENSG00000148513", LYPD6B = "ENSG00000150556", STC2 = "ENSG00000113739",
+         ESR1 = "ENSG00000091831", PGR = "ENSG00000082175", TMEM26 = "ENSG00000196932",
+         MYB = "ENSG00000118513", TFF1 = "ENSG00000160182")
+x1 <- g1$x[paste0(ens, "_at"), meta1$gsm]; rownames(x1) <- names(ens)
+background <- median(g1$x)
+
+feas <- data.frame(meta1[, c("gsm", "patient", "group")], t(x1)) |>
+  pivot_longer(all_of(names(ens)), names_to = "gene", values_to = "log2") |>
+  group_by(group, gene) |>
+  summarise(samples = n(), median = round(median(log2), 2),
+            above_background_plus_1 = sum(log2 > background + 1), .groups = "drop")
+c(background = round(background, 2))
+feas |> select(-above_background_plus_1) |> pivot_wider(names_from = group, values_from = median)
+feas |> filter(gene %in% c("KRT18", "ANKRD30A")) |> select(group, gene, samples, above_background_plus_1)
+write.csv(feas, here("results/tables/12_gse211729_feasibility.csv"), row.names = FALSE)
+```
+
+## 3. GSE72644: state ratio along the duct
+
+Probes are mapped to gene symbols with the platform table in the GEO family file and averaged per gene. The authors' six quality-control failures are removed. Each sample at D1, D2 and the tumour is compared with the O1 duct of the same patient (paired Wilcoxon signed-rank test, exact p). The test is run twice, with all D2 ducts and with only histologically normal D2 ducts, so that atypical or in-situ lesions cannot drive a difference next to the tumour.
+
+```{r gse72644}
+g2 <- read_matrix(file.path(raw_dir, "GSE72644_series_matrix.txt.gz"))
+meta2 <- data.frame(gsm = g2$field("!Sample_geo_accession"), title = g2$field("!Sample_title"),
+                    location = g2$field("!Sample_characteristics_ch1", "location: ")) |>
+  mutate(patient = sub("_.*$", "", title),
+         code = c(T3 = "O1", T1 = "D1", T2 = "D2", T4 = "T")[location],
+         site = factor(c(O1 = "O1 other duct", D1 = "D1 same duct, farther", D2 = "D2 next to tumour",
+                         T = "Tumour")[code],
+                       levels = c("O1 other duct", "D1 same duct, farther", "D2 next to tumour", "Tumour")),
+         sample = paste0(patient, "_", code))
+
+# Abdalla et al. 2017: quality-control failures (Methods) and D2 ducts with ADH or DCIS (Results)
+qc_fail  <- c("4_D1", "4_O1", "8b_T", "10_D1", "10_D2", "22_D1")
+atypical <- c("4_D2", "9_D2", "14_D2")
+stopifnot(all(c(qc_fail, atypical) %in% meta2$sample))
+meta2 <- meta2 |> filter(!sample %in% qc_fail) |> mutate(atypical = sample %in% atypical)
+table(meta2$site, meta2$atypical)
+
+soft <- readLines(gzfile(file.path(raw_dir, "GSE72644_family.soft.gz")))
+b <- which(soft == "!platform_table_begin"); e <- which(soft == "!platform_table_end")
+plat <- read.delim(text = soft[(b + 1):(e - 1)], quote = "", check.names = FALSE)[, c("ID", "GENE_SYMBOL")]
+rm(soft); invisible(gc())
+want <- c(content_genes, state_genes, "KRT18", "EPCAM", "ADIPOQ")
+x2 <- t(sapply(want, function(g) {
+  pr <- intersect(plat$ID[plat$GENE_SYMBOL == g], rownames(g2$x))
+  colMeans(g2$x[pr, meta2$gsm, drop = FALSE])
+}))
+c(background = round(median(g2$x), 2))
+round(sapply(split(seq_len(nrow(meta2)), meta2$site), function(i) apply(x2[, i], 1, median)), 2)
+
+content <- colMeans(x2[content_genes, ])
+ratio <- sweep(x2[state_genes, ], 2, content)
+ratio_long <- data.frame(meta2[, c("patient", "site", "atypical")], t(ratio)) |>
+  pivot_longer(all_of(state_genes), names_to = "gene", values_to = "ratio")
+
+vs_o1 <- ratio_long |>
+  group_by(gene, patient) |>
+  filter(any(site == "O1 other duct")) |>
+  mutate(vs_O1 = ratio - ratio[site == "O1 other duct"]) |>
+  ungroup() |> filter(site != "O1 other duct")
+
+test_sites <- function(d, set) d |>
+  group_by(gene, site) |>
+  summarise(D2_ducts = set, patients = n(), median_diff_vs_O1 = round(median(vs_O1), 2),
+            p = signif(wilcox.test(vs_O1, mu = 0)$p.value, 2), .groups = "drop")
+paired <- bind_rows(test_sites(vs_o1, "all"),
+                    test_sites(filter(vs_o1, !atypical), "normal histology only")) |>
+  filter(!(D2_ducts == "normal histology only" & site != "D2 next to tumour")) |>
+  mutate(gene = factor(gene, levels = state_genes)) |> arrange(gene, site, D2_ducts)
+paired
+write.csv(ratio_long, here("results/tables/12_gse72644_ratios.csv"), row.names = FALSE)
+write.csv(paired, here("results/tables/12_gse72644_paired_tests.csv"), row.names = FALSE)
+```
+
+## 4. Figure S11
+
+```{r figS11, fig.width = 12, fig.height = 7}
+grp_cols <- c(`No cancer` = "#4C9A7A", `5-7 cm` = "#B8D4C8", `3-5 cm` = "#E8C9A0", `1-3 cm` = "#E0A458", Tumour = "#B5455B")
+pA <- data.frame(meta1[, c("patient", "group")], t(x1[c("KRT18", "ANKRD30A", "ADIPOQ"), ])) |>
+  pivot_longer(c(KRT18, ANKRD30A, ADIPOQ), names_to = "gene", values_to = "log2") |>
+  mutate(gene = factor(gene, levels = c("KRT18", "ANKRD30A", "ADIPOQ"))) |>
+  ggplot(aes(group, log2, fill = group)) +
+  geom_hline(yintercept = background, linetype = "dashed", linewidth = 0.3) +
+  geom_boxplot(outlier.shape = NA, width = 0.6, alpha = 0.8) +
+  geom_point(size = 0.7, position = position_jitter(width = 0.12, seed = 1)) +
+  facet_wrap(~ gene, nrow = 1) +
+  scale_fill_manual(values = grp_cols, guide = "none") +
+  labs(x = NULL, y = "log2 expression (RMA)",
+       title = "A  GSE211729: epithelium (KRT18), LumHR (ANKRD30A) and fat (ADIPOQ) by distance",
+       subtitle = "Dashed line: array background (median of all genes)") +
+  theme_classic(base_size = 9) +
+  theme(axis.text.x = element_text(angle = 30, hjust = 1), strip.text = element_text(face = "italic"))
+
+pB <- ratio_long |>
+  mutate(gene = factor(gene, levels = state_genes)) |>
+  ggplot(aes(site, ratio, group = patient)) +
+  geom_line(colour = "grey70", linewidth = 0.3) +
+  geom_point(aes(colour = site, shape = atypical), size = 1.5) +
+  facet_wrap(~ gene, nrow = 1, scales = "free_y") +
+  scale_colour_manual(values = c("#4C9A7A", "#B8D4C8", "#E0A458", "#B5455B"), guide = "none") +
+  scale_shape_manual(values = c(`FALSE` = 16, `TRUE` = 4), labels = c("Normal histology", "ADH or DCIS"),
+                     name = NULL) +
+  scale_x_discrete(labels = c("O1", "D1", "D2", "T")) +
+  labs(x = "O1 other duct, D1 same duct farther, D2 next to tumour, T tumour",
+       y = "log2, state gene minus LumHR content genes",
+       title = sprintf("B  GSE72644: LumHR state along the duct (n = %d patients, each line one patient)",
+                       n_distinct(ratio_long$patient)),
+       subtitle = "Samples that failed the original authors' quality control are removed") +
+  theme_classic(base_size = 9) +
+  theme(strip.text = element_text(face = "italic"), legend.position = "bottom")
+
+p <- pA / pB
+p
+ggsave(file.path(fig_dir, "S11_distance_datasets.png"), p, width = 12, height = 7, dpi = 600)
+ggsave(file.path(fig_dir, "S11_distance_datasets.pdf"), p, width = 12, height = 7)
+```
+
+## 5. Session
+
+```{r session}
+sessionInfo()
+```

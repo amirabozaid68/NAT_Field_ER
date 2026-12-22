@@ -1,0 +1,351 @@
+---
+title: "10 Content-normalised read-out that separates LumHR content from LumHR state"
+output: html_document
+---
+
+**The problem.** Notebook 06 showed that NAT holds a larger LumHR share of the epithelium than healthy breast. Notebook 09 showed that tumour-resident LumHR cells with a normal copy-number profile have high ESR1, PGR and MYB. A bulk expression measurement mixes the two: ESR1 rises when there are more LumHR cells, even if each cell is unchanged. A raised ESR1 in NAT would therefore not show a change of state.
+
+**The solution.** Two kinds of LumHR-specific gene, read against different denominators:
+
+- **LumHR content genes** are made only by LumHR cells and do not change between the healthy and the altered state. Against total RNA, they report how much LumHR the sample contains (composition, the Figure 1 finding).
+- **LumHR state genes** are made only by LumHR cells and do change. Read against the content genes, they report expression per LumHR cell. Because numerator and denominator come from the same cells, a larger LumHR share cancels out.
+
+On the log2 scale, state = log2 CPM(state gene) − mean log2 CPM(content genes).
+
+**Selection rules** (fixed before looking at the bulk data):
+
+1. LumHR specificity: in the healthy breast single-nucleus reference (HBCA), LumHR expression at least 4 times that of any other cell type, so bulk signal comes from LumHR cells.
+2. State genes: non-malignant tumour LumHR against healthy LumHR (notebook 09) at FDR below 0.01 and at least 2-fold, and every one of the four patients beyond 2 healthy standard deviations in the same direction, with log2 CPM at least 4 in the higher group.
+3. Content genes: LumHR specificity at least 4-fold (as for state genes), no change between healthy and non-malignant LumHR (below 1.4-fold, FDR above 0.2), at least three of the four patients inside the healthy range, expression of log2 CPM at least 5 in both groups, and in healthy bulk breast (GTEx) correlated with the deconvolved LumHR fraction (Spearman at least 0.5), which shows that they track LumHR content in tissue. (Version 1 of this notebook required all four patients inside the range and log2 CPM 6; no gene passed at 4-fold specificity, so it fell back to 3-fold and picked TFAP2A and PRLR, which are shared with luminal progenitors. The rules were changed to keep the 4-fold specificity, which matters more for a content marker than the fourth patient.)
+4. Tumour-cell contamination. NAT can carry malignant cells. State genes are labelled by whether malignant cells of the same patients express them less than the non-malignant cells (paired test, notebook 09). For such genes a rise in NAT cannot come from contaminating tumour cells. TFF1, high in malignant cells and low in non-malignant LumHR, serves as a contamination sentinel.
+
+**Bulk check.** Each state gene is tested in TCGA NAT against GTEx healthy breast in three ways, with age bracket as covariate and HC3 robust errors as in notebook 06: raw, as a ratio to the content genes, and raw with the logit LumHR fraction as covariate. In healthy GTEx samples the ratio should no longer follow the LumHR fraction, which is the direct test that the ratio removes composition. The ratio test is repeated without the NAT samples flagged in notebook 02 and without the quarter of NAT samples most similar to tumour.
+
+```{r options, include = FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE)
+```
+
+```{r packages}
+library(here)
+library(SingleCellExperiment)
+library(edgeR)
+library(Matrix)
+library(sandwich)
+library(lmtest)
+library(ggplot2)
+library(ggrepel)
+library(patchwork)
+library(tidyr)
+library(dplyr)
+
+fig_dir  <- here("figures/Fig4_signature")
+dir.create(fig_dir, showWarnings = FALSE, recursive = TRUE)
+patients <- c("0064", "0151", "0173", "0360")
+samples  <- read.csv(here("results/tables/07_pal_samples_used.csv"), colClasses = "character")
+features <- read.delim(here("data/raw/singlecell/pal2021/GSE161529_features.tsv.gz"), header = FALSE)
+symbol   <- setNames(features$V2, sub("\\..*$", "", features$V1))
+```
+
+## 1. LumHR specificity in the healthy breast reference
+
+```{r specificity}
+ref <- readRDS(here("data/processed/04_ref_hbca_snrna.rds"))
+ct  <- factor(ref$cell_type)
+mm  <- sparse.model.matrix(~ 0 + ct); colnames(mm) <- levels(ct)
+pb  <- as.matrix(counts(ref) %*% mm)
+rm(ref, mm); invisible(gc())
+cpm_ref <- t(t(pb) / colSums(pb)) * 1e6
+others  <- cpm_ref[, colnames(cpm_ref) != "LumHR", drop = FALSE]
+spec <- data.frame(id = rownames(cpm_ref),
+                   hbca_lumhr_cpm = cpm_ref[, "LumHR"],
+                   next_type = colnames(others)[max.col(others, ties.method = "first")],
+                   next_cpm = apply(others, 1, max)) |>
+  mutate(specificity = log2((hbca_lumhr_cpm + 1) / (next_cpm + 1)))
+c(cell_types = ncol(cpm_ref), genes = nrow(spec), lumhr_specific_4fold = sum(spec$specificity >= 2))
+```
+
+## 2. Single-cell evidence per patient (pseudobulk from notebook 09)
+
+```{r single_cell}
+pb_dir <- here("data/processed/09_pseudobulk_deep")
+libs <- samples |> filter((group == "Healthy" & library_type == "Total") |
+                            (group == "ER+ tumour" & donor %in% patients))
+cols <- list(); meta <- list()
+for (i in seq_len(nrow(libs))) {
+  p <- readRDS(file.path(pb_dir, paste0(libs$stem[i], ".rds")))
+  want <- if (libs$group[i] == "Healthy") c(Healthy = "LumHR") else
+    c(`Non-malignant` = "LumHR_non-malignant", Malignant = "LumHR_malignant")
+  for (cond in names(want)) {
+    g <- want[[cond]]
+    if (g %in% colnames(p$decont) && as.numeric(p$n[g]) >= 20) {
+      cols[[length(cols) + 1]] <- p$decont[, g]
+      meta[[length(meta) + 1]] <- data.frame(donor = libs$donor[i], condition = cond, n = as.numeric(p$n[g]))
+    }
+  }
+  ids <- rownames(p$decont)
+}
+sc_counts <- do.call(cbind, cols); rownames(sc_counts) <- ids
+sc_meta <- bind_rows(meta)
+table(sc_meta$condition)
+sc_lc <- cpm(normLibSizes(DGEList(sc_counts)), log = TRUE, prior.count = 2)
+
+de <- read.csv(here("results/tables/09_de_nonmalignant_vs_healthy_LumHR.csv"), row.names = 1)
+h  <- sc_lc[, sc_meta$condition == "Healthy"]
+nm <- sc_lc[, sc_meta$condition == "Non-malignant"]
+colnames(nm) <- sc_meta$donor[sc_meta$condition == "Non-malignant"]
+h_mean <- rowMeans(h); h_sd <- apply(h, 1, sd)
+z_nm <- (nm - h_mean) / h_sd
+
+sc_tab <- data.frame(id = rownames(de), gene = de$gene, logFC = de$logFC, FDR = de$FDR) |>
+  mutate(healthy_logCPM = h_mean[id], nonmalignant_logCPM = rowMeans(nm)[id],
+         worst_patient_z = ifelse(logFC > 0, apply(z_nm[id, , drop = FALSE], 1, min),
+                                  -apply(z_nm[id, , drop = FALSE], 1, max)),
+         patients_inside_healthy_range = rowSums(nm[id, , drop = FALSE] >= apply(h, 1, min)[id] &
+                                                 nm[id, , drop = FALSE] <= apply(h, 1, max)[id])) |>
+  left_join(spec, by = "id")
+```
+
+## 3. Bulk data and LumHR fraction
+
+```{r bulk}
+bulk <- readRDS(here("data/processed/02_bulk_qc.rds"))
+dge  <- bulk$dge
+info <- as.data.frame(colData(readRDS(here("data/processed/01_bulk_rse.rds"))))[colnames(dge), ]
+dge$genes$id <- sub("\\..*$", "", dge$genes$gene_id)
+ok  <- !grepl("_PAR_Y", dge$genes$gene_id) & !duplicated(dge$genes$id)
+dge <- dge[ok, ]
+bulk_lc <- cpm(dge, log = TRUE, prior.count = 2)
+rownames(bulk_lc) <- dge$genes$id
+
+bmeta <- info |> filter(group %in% c("Healthy", "NAT"), !is.na(age_bracket)) |>
+  mutate(group = droplevels(group), age_bracket = factor(age_bracket))
+lumhr_frac <- read.csv(here("results/tables/05_cell_fractions.csv")) |>
+  filter(run == "hbca_markers", cell_type == "LumHR")
+bmeta$lumhr_fraction <- lumhr_frac$fraction[match(bmeta$sample_id, lumhr_frac$sample_id)]
+bulk_lc <- bulk_lc[, bmeta$sample_id]
+table(bmeta$group)
+
+healthy_b <- bmeta$group == "Healthy"
+bulk_rho <- apply(bulk_lc[, healthy_b], 1, function(x)
+  suppressWarnings(cor(x, bmeta$lumhr_fraction[healthy_b], method = "spearman")))
+bulk_med <- apply(bulk_lc[, healthy_b], 1, median)
+sc_tab <- sc_tab |> mutate(bulk_healthy_logCPM = bulk_med[id], bulk_rho_lumhr_fraction = bulk_rho[id])
+```
+
+## 4. LumHR content genes
+
+```{r content_genes}
+content <- sc_tab |>
+  filter(specificity >= 2, abs(logFC) < log2(1.4), FDR > 0.2,
+         patients_inside_healthy_range >= length(patients) - 1,
+         healthy_logCPM >= 5, nonmalignant_logCPM >= 5,
+         bulk_rho_lumhr_fraction >= 0.5) |>
+  arrange(desc(bulk_rho_lumhr_fraction)) |>
+  head(3)
+content |> select(gene, specificity, next_type, logFC, FDR, patients_inside_healthy_range,
+                  healthy_logCPM, nonmalignant_logCPM, bulk_rho_lumhr_fraction) |>
+  mutate(across(where(is.numeric), ~ signif(.x, 3)))
+stopifnot(nrow(content) >= 2)
+```
+
+## 5. LumHR state genes
+
+Ranked by the weakest of the four patients (how far that patient lies from healthy, in healthy standard deviations), so a gene only ranks high if every patient shows it. `nm_minus_malignant` is the paired difference non-malignant minus malignant (log2) from notebook 09. Up genes with a clearly positive value cannot be raised in NAT by contaminating tumour cells.
+
+```{r state_genes}
+pair <- read.csv(here("results/tables/09_de_malignant_vs_nonmalignant_paired.csv"), row.names = 1)
+sc_tab <- sc_tab |> mutate(nm_minus_malignant = -pair$logFC[match(id, rownames(pair))],
+                           nm_vs_malignant_FDR = pair$FDR[match(id, rownames(pair))])
+
+state <- sc_tab |>
+  filter(specificity >= 2, FDR < 0.01, abs(logFC) >= 1, worst_patient_z >= 2,
+         ifelse(logFC > 0, nonmalignant_logCPM, healthy_logCPM) >= 4,
+         bulk_healthy_logCPM >= 1) |>
+  mutate(direction = ifelse(logFC > 0, "up", "down"),
+         contamination_proof = direction == "up" & nm_minus_malignant >= 1) |>
+  arrange(desc(worst_patient_z))
+table(state$direction)
+state |> select(gene, direction, logFC, FDR, worst_patient_z, specificity, nm_minus_malignant, contamination_proof) |>
+  mutate(across(where(is.numeric), ~ signif(.x, 3)))
+```
+
+## 6. Bulk check: raw, ratio to content genes, and adjusted for LumHR fraction
+
+```{r bulk_check}
+nat_effect <- function(y, keep = rep(TRUE, nrow(bmeta)), covar = NULL) {
+  dat <- droplevels(bmeta[keep, ]); dat$y <- y[keep]
+  if (!is.null(covar)) dat$covar <- covar[keep]
+  f <- if (is.null(covar)) lm(y ~ group + age_bracket, data = dat) else lm(y ~ group + age_bracket + covar, data = dat)
+  v  <- vcovHC(f, type = "HC3")
+  ct <- coeftest(f, vcov. = v)["groupNAT", ]
+  ci <- coefci(f, vcov. = v)["groupNAT", ]
+  c(estimate = ct[["Estimate"]], lo = ci[[1]], hi = ci[[2]], p = ct[["Pr(>|t|)"]])
+}
+flags <- read.csv(here("results/tables/02_nat_contamination_flags.csv"))
+not_flagged <- !(bmeta$sample_id %in% flags$sample_id[flags$flagged])
+c(NAT_flagged = sum(!not_flagged))
+
+content_b  <- colMeans(bulk_lc[intersect(content$id, rownames(bulk_lc)), , drop = FALSE])
+logit_frac <- qlogis(pmin(pmax(bmeta$lumhr_fraction, 1e-4), 1 - 1e-4))
+tff1_ratio <- bulk_lc[names(symbol)[match("TFF1", symbol)], ] - content_b
+nat <- bmeta$group == "NAT"
+# no NAT sample is an outlier on both contamination scores, so the flagged set is empty;
+# as in notebook 06, the quarter of NAT samples most similar to tumour is also left out
+tl <- flags$tumour_likeness[match(bmeta$sample_id, flags$sample_id)]
+top_q <- nat & !is.na(tl) & tl > quantile(tl[nat], 0.75, na.rm = TRUE)
+c(NAT_top_quarter_removed = sum(top_q))
+
+# content genes against total RNA: the composition read-out
+signif(nat_effect(content_b), 3)
+
+candidates <- bind_rows(state |> group_by(direction) |> slice_head(n = 12) |> ungroup(),
+                        sc_tab |> filter(gene %in% c("ESR1", "PGR", "MYB", "GREB1", "PDZK1", "AREG", "TFF1")) |>
+                          mutate(direction = ifelse(logFC > 0, "up", "down"))) |>
+  distinct(id, .keep_all = TRUE) |>
+  filter(id %in% rownames(bulk_lc))
+
+bulk_tab <- bind_rows(lapply(seq_len(nrow(candidates)), function(i) {
+  id <- candidates$id[i]; raw <- bulk_lc[id, ]; ratio <- raw - content_b
+  r <- nat_effect(raw); q <- nat_effect(ratio); a <- nat_effect(raw, covar = logit_frac)
+  u <- nat_effect(ratio, keep = not_flagged); w <- nat_effect(ratio, keep = !top_q)
+  data.frame(id = id, gene = candidates$gene[i],
+             raw_NAT_effect = r[["estimate"]], raw_p = r[["p"]],
+             ratio_NAT_effect = q[["estimate"]], ratio_lo = q[["lo"]], ratio_hi = q[["hi"]], ratio_p = q[["p"]],
+             ratio_unflagged_NAT_effect = u[["estimate"]], ratio_unflagged_p = u[["p"]],
+             ratio_without_topq_NAT_effect = w[["estimate"]], ratio_without_topq_p = w[["p"]],
+             frac_adjusted_NAT_effect = a[["estimate"]], frac_adjusted_p = a[["p"]],
+             rho_with_TFF1_in_NAT = cor(ratio[nat], tff1_ratio[nat], method = "spearman"),
+             rho_raw_lumhr_fraction_healthy = cor(raw[healthy_b], bmeta$lumhr_fraction[healthy_b], method = "spearman"),
+             rho_ratio_lumhr_fraction_healthy = cor(ratio[healthy_b], bmeta$lumhr_fraction[healthy_b], method = "spearman"))
+})) |>
+  mutate(ratio_fdr = p.adjust(ratio_p, "BH"))
+bulk_tab |> select(-id) |> mutate(across(where(is.numeric), ~ signif(.x, 3))) |> arrange(ratio_p)
+```
+
+## 7. The read-out genes
+
+State genes that pass the single-cell rules and whose ratio to the content genes moves in the same direction in bulk NAT (ratio FDR below 0.05), up to 6 up and 2 down, are shown in Figure 4. The single-cell rules were fixed first; the bulk data, from a different cohort and technology, then act as an independent filter. The read-out keeps those whose NAT effect also holds, in the same direction, when raw expression is adjusted for the LumHR fraction (p below 0.05), so that the result does not depend on how composition is removed. The content genes and TFF1, the contamination sentinel, complete it.
+
+```{r readout}
+pass <- state |> left_join(bulk_tab |> select(-gene), by = "id") |>
+  mutate(bulk_concordant = sign(ratio_NAT_effect) == sign(logFC) & ratio_fdr < 0.05,
+         covariate_concordant = sign(frac_adjusted_NAT_effect) == sign(logFC) & frac_adjusted_p < 0.05)
+pass |> select(gene, direction, worst_patient_z, contamination_proof, ratio_NAT_effect, ratio_fdr,
+               frac_adjusted_NAT_effect, frac_adjusted_p, rho_with_TFF1_in_NAT, bulk_concordant, covariate_concordant) |>
+  filter(!is.na(ratio_NAT_effect)) |> mutate(across(where(is.numeric), ~ signif(.x, 3)))
+
+panel_state <- bind_rows(pass |> filter(direction == "up", bulk_concordant) |> slice_head(n = 6),
+                         pass |> filter(direction == "down", bulk_concordant) |> slice_head(n = 2))
+readout_state <- panel_state |> filter(covariate_concordant)
+sentinel <- sc_tab |> filter(gene == "TFF1") |> left_join(bulk_tab |> select(-gene), by = "id")
+
+readout <- bind_rows(
+  readout_state |> mutate(role = paste0("LumHR state, ", direction, " (read against content genes)")),
+  content |> mutate(role = "LumHR content (read against total RNA)"),
+  sentinel |> mutate(role = "Tumour-cell contamination sentinel (read against content genes)")) |>
+  select(role, gene, id, logFC, FDR, worst_patient_z, specificity, next_type, healthy_logCPM, nonmalignant_logCPM,
+         any_of(c("nm_minus_malignant", "contamination_proof", "bulk_healthy_logCPM", "bulk_rho_lumhr_fraction",
+                  "raw_NAT_effect", "ratio_NAT_effect", "ratio_fdr", "ratio_unflagged_NAT_effect", "ratio_without_topq_NAT_effect",
+                  "frac_adjusted_NAT_effect", "frac_adjusted_p", "rho_with_TFF1_in_NAT",
+                  "rho_raw_lumhr_fraction_healthy", "rho_ratio_lumhr_fraction_healthy"))) |>
+  mutate(expected_fold_change_per_LumHR_cell = ifelse(grepl("state", role), round(2^logFC, 1), NA))
+readout |> mutate(across(where(is.numeric), ~ signif(.x, 3)))
+
+write.csv(readout, here("results/tables/10_readout_genes.csv"), row.names = FALSE)
+write.csv(bulk_tab, here("results/tables/10_bulk_check.csv"), row.names = FALSE)
+write.csv(sc_tab |> filter(specificity >= 2), here("results/tables/10_lumhr_specific_genes.csv"), row.names = FALSE)
+```
+
+## 8. Figure 4
+
+Panel C shows three estimates for each gene: raw, divided by the content genes, and raw with the logit LumHR fraction as a covariate. Where the ratio and the covariate model agree, the NAT effect does not depend on how composition is removed. Panel D tests the ratio directly: in healthy breast it should no longer follow the LumHR fraction. A negative correlation there means the ratio over-corrects.
+
+```{r fig4, fig.width = 12, fig.height = 9}
+role_cols <- c(`State, up` = "#E0A458", `State, down` = "#5B7DB1", Content = "#1F5C47",
+               Sentinel = "#B5455B", Other = "grey80")
+measure_cols <- c(`Against total RNA (raw)` = "grey60", `Against LumHR content genes` = "#1F5C47",
+                  `Raw, adjusted for LumHR fraction` = "#E0A458")
+sc_plot <- sc_tab |> filter(!is.na(specificity), !is.na(logFC)) |>
+  mutate(role = case_when(id %in% panel_state$id[panel_state$direction == "up"] ~ "State, up",
+                          id %in% panel_state$id[panel_state$direction == "down"] ~ "State, down",
+                          id %in% content$id ~ "Content", gene == "TFF1" ~ "Sentinel", TRUE ~ "Other"),
+         lab = ifelse(role != "Other", gene, NA))
+
+# A specificity against change
+pA <- ggplot(sc_plot, aes(specificity, logFC, colour = role)) +
+  geom_point(data = ~ filter(.x, role == "Other"), size = 0.4, alpha = 0.4) +
+  geom_point(data = ~ filter(.x, role != "Other"), size = 1.8) +
+  geom_vline(xintercept = 2, linetype = "dashed", linewidth = 0.3) +
+  geom_hline(yintercept = 0, linewidth = 0.3, colour = "grey50") +
+  geom_text_repel(aes(label = lab), size = 2.6, colour = "black", max.overlaps = 40, na.rm = TRUE) +
+  scale_colour_manual(values = role_cols, name = NULL, breaks = setdiff(names(role_cols), "Other")) +
+  labs(x = expression(log[2]~"LumHR / next cell type (healthy breast reference)"),
+       y = expression(log[2]~"fold change, non-malignant / healthy LumHR"),
+       title = "A  LumHR-specific genes that change, and that do not") +
+  theme_classic(base_size = 9) + theme(legend.position = "top")
+
+# B per patient, selected genes
+show_ids <- c(panel_state$id, content$id, sentinel$id)
+pb_dat <- data.frame(id = rep(show_ids, ncol(sc_lc)),
+                     sample = rep(seq_len(ncol(sc_lc)), each = length(show_ids)),
+                     logCPM = as.vector(sc_lc[show_ids, ])) |>
+  mutate(condition = factor(sc_meta$condition[sample], levels = c("Healthy", "Non-malignant", "Malignant")),
+         gene = factor(symbol[id], levels = unique(symbol[show_ids])))
+pB <- ggplot(pb_dat, aes(condition, logCPM, colour = condition)) +
+  geom_boxplot(data = ~ filter(.x, condition == "Healthy"), outlier.shape = NA, colour = "grey40", width = 0.6) +
+  geom_point(size = 1, position = position_jitter(width = 0.08, seed = 1)) +
+  facet_wrap(~ gene, scales = "free_y", nrow = 2) +
+  scale_colour_manual(values = c(Healthy = "#4C9A7A", `Non-malignant` = "#E0A458", Malignant = "#B5455B"), guide = "none") +
+  scale_x_discrete(labels = c(Healthy = "H", `Non-malignant` = "NM", Malignant = "M")) +
+  labs(x = "H healthy, NM non-malignant, M malignant LumHR", y = expression(log[2]~"CPM (pseudobulk per patient)"),
+       title = "B  Selected genes per patient") +
+  theme_classic(base_size = 8) + theme(strip.text = element_text(face = "italic"))
+
+# C bulk NAT effect: raw, ratio to content genes, and raw adjusted for LumHR fraction
+pc_dat <- bulk_tab |> filter(id %in% c(panel_state$id, sentinel$id)) |>
+  select(gene, raw_NAT_effect, ratio_NAT_effect, frac_adjusted_NAT_effect) |>
+  pivot_longer(-gene, names_to = "measure", values_to = "effect") |>
+  mutate(measure = factor(c(raw_NAT_effect = names(measure_cols)[1], ratio_NAT_effect = names(measure_cols)[2],
+                            frac_adjusted_NAT_effect = names(measure_cols)[3])[measure], levels = names(measure_cols)),
+         gene = reorder(gene, effect),
+         y = as.integer(gene) + c(0.22, 0, -0.22)[as.integer(measure)])   # three estimates side by side per gene
+pC <- ggplot(pc_dat, aes(effect, y, colour = measure)) +
+  geom_vline(xintercept = 0, linewidth = 0.3, colour = "grey50") +
+  geom_point(size = 2) +
+  scale_y_continuous(breaks = seq_along(levels(pc_dat$gene)), labels = levels(pc_dat$gene)) +
+  scale_colour_manual(values = measure_cols, name = NULL) +
+  guides(colour = guide_legend(ncol = 1)) +
+  labs(x = expression(log[2]~"NAT / healthy breast (bulk, age-adjusted)"), y = NULL,
+       title = "C  TCGA NAT against GTEx healthy breast") +
+  theme_classic(base_size = 9) +
+  theme(legend.position = "inside", legend.position.inside = c(0.98, 0.02),   # empty lower-right corner
+        legend.justification = c(1, 0), legend.background = element_blank())
+
+# D composition removed: correlation with LumHR fraction in healthy breast
+pd_dat <- bulk_tab |> filter(id %in% panel_state$id) |>
+  select(gene, rho_raw_lumhr_fraction_healthy, rho_ratio_lumhr_fraction_healthy) |>
+  pivot_longer(-gene, names_to = "measure", values_to = "rho") |>
+  mutate(measure = factor(ifelse(grepl("raw", measure), names(measure_cols)[1], names(measure_cols)[2]),
+                          levels = names(measure_cols)[1:2]))
+pD <- ggplot(pd_dat, aes(measure, rho, group = gene)) +
+  geom_hline(yintercept = 0, linewidth = 0.3, colour = "grey50") +
+  geom_line(colour = "grey75", linewidth = 0.3) +
+  geom_point(aes(colour = measure), size = 2) +
+  geom_text_repel(data = ~ filter(.x, measure == names(measure_cols)[1]), aes(label = gene), size = 2.4,
+                  direction = "y", nudge_x = -0.25, hjust = 1) +
+  scale_colour_manual(values = measure_cols[1:2], guide = "none") +
+  labs(x = NULL, y = expression("Spearman"~rho~"with LumHR fraction"),
+       title = "D  Composition removed (healthy GTEx breast)") +
+  theme_classic(base_size = 9)
+
+p <- (pA | pB) / (pC | pD) + plot_layout(heights = c(1.1, 1))
+p
+ggsave(file.path(fig_dir, "Fig4_content_normalised_readout.pdf"), p, width = 12, height = 9)
+ggsave(file.path(fig_dir, "Fig4_content_normalised_readout.png"), p, width = 12, height = 9, dpi = 600)
+```
+
+## 9. Session
+
+```{r session}
+sessionInfo()
+```
