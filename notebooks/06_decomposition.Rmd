@@ -1,0 +1,499 @@
+---
+title: "06 Decomposition: cell composition and cell-intrinsic change in NAT"
+output: html_document
+---
+
+Question: how much of the bulk difference between NAT (TCGA, ER+ patients) and healthy breast (GTEx) comes from cell composition, and does any cell type in NAT carry a cell-intrinsic shift toward its state inside the ER+ tumour?
+
+Parts:
+
+1. **Artefact genes.** Two sets are removed before any gene-level test. Genes not detected in at least 1% of cells of any cell type in the HBCA breast reference (this removes material from other organs, such as muscle and pancreatic genes in some GTEx samples). Immediate-early and heat-shock genes, which rise with surgical handling in TCGA samples and with ischaemia in GTEx samples.
+2. **Composition.** Cell-type fractions from notebook 05 on the centred log-ratio scale (fractions sum to one), age bracket as covariate, robust (HC3) standard errors, all three references. The epithelium is also tested on its own (LumHR share of all epithelial signal), which removes the effect of NAT samples simply containing more epithelium.
+3. **Bulk differential expression with and without composition.** limma-voom with sample quality weights. Summarised by the median shrinkage of fold changes after adjustment.
+4. **Cell-type-specific tumour programmes.** The 77 paired TCGA tumours and their NAT are deconvolved with the same HBCA reference as notebook 05. Malignant cells are absorbed mainly into the epithelial cell types, so the tumour LumHR compartment approximates malignant luminal cells. For each cell type, tumour and NAT of the same patient are compared, which gives a programme specific to that compartment and free of the GTEx-TCGA source effect. Proliferation-linked genes are removed.
+5. **Programme scores in healthy and NAT.** Each cell type is scored with its own programme in the cell-type-specific expression from notebook 05. Only the adipocyte score differs, and the LumHR score rises with tumour-likeness within NAT, which tumour-cell contamination could produce. The scores are therefore reported as a supplementary table (`06_programme_effects.csv`) and not drawn in Figure 1.
+6. **Sensitivity and gradient.** Without TCGA-E9-A1N5, without the NAT quarter most similar to tumour, the within-NAT gradient against tumour-likeness (a stand-in for distance from the tumour), and ischaemic time within GTEx.
+
+Limitations. Group equals source (GTEx or TCGA). Removing artefact genes reduces this but cannot remove it, and GTEx ischaemic time cannot enter a model that includes TCGA. The programmes are defined with the same NAT samples that are later compared with healthy tissue. Genes are selected for being low in NAT relative to tumour, which biases NAT scores downward, so a NAT increase is conservative. BayesPrism cell-type-specific expression for non-malignant cells is pulled toward the reference profile, so cell-intrinsic differences are underestimated.
+
+```{r install}
+if (!grepl("renv", .libPaths()[1]))
+  stop("renv library not active. Restart R from NAT_Field_ER.Rproj.")
+missing <- setdiff(c("sandwich", "lmtest"), rownames(installed.packages()))
+if (length(missing)) {
+  utils::install.packages(missing)
+  renv::snapshot(type = "all", prompt = FALSE)
+}
+```
+
+```{r options, include = FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE)
+```
+
+```{r packages}
+library(here)
+library(SingleCellExperiment)
+library(edgeR)
+library(BayesPrism)
+library(InstaPrism)
+library(sandwich)
+library(lmtest)
+library(ggplot2)
+library(patchwork)
+library(tidyr)
+library(dplyr)
+
+group_cols <- c(Healthy = "#4C9A7A", NAT = "#E0A458")
+ref_cols   <- c(HBCA = "#2F4B7C", KTB = "#5B9BD5", GTEx = "#9C9C9C")
+type_order <- c("Adipocyte", "Fibroblast", "Endothelial", "Pericyte", "Myeloid",
+                "T cell", "Basal", "LumSec", "LumHR")
+dir.create(here("figures/Fig1_bulk_decomposition"), showWarnings = FALSE, recursive = TRUE)
+```
+
+## 1. Inputs and artefact genes
+
+```{r inputs}
+bulk <- readRDS(here("data/processed/02_bulk_qc.rds"))
+dge  <- bulk$dge
+info <- as.data.frame(colData(readRDS(here("data/processed/01_bulk_rse.rds"))))
+info <- info[colnames(dge), ]
+
+meta <- info |>
+  filter(group %in% c("Healthy", "NAT"), !is.na(age_bracket)) |>
+  mutate(group = droplevels(group), age_bracket = factor(age_bracket))
+table(meta$group)
+
+frac  <- read.csv(here("results/tables/05_cell_fractions.csv"))
+flags <- read.csv(here("results/tables/02_nat_contamination_flags.csv"))
+
+# Ensembl IDs without version, as in the BayesPrism output; chrY PAR copies dropped
+dge$genes$id <- sub("\\..*$", "", dge$genes$gene_id)
+ok <- !grepl("_PAR_Y", dge$genes$gene_id) & !duplicated(dge$genes$id)
+dge <- dge[ok, ]
+symbol <- setNames(dge$genes$gene_name, dge$genes$id)
+```
+
+```{r artefacts}
+# genes detected in at least 1% of cells of any cell type in the breast reference
+ref <- readRDS(here("data/processed/04_ref_hbca_snrna.rds"))
+det <- sapply(split(seq_len(ncol(ref)), ref$cell_type), function(i)
+  Matrix::rowMeans(counts(ref)[, i, drop = FALSE] > 0))
+breast_ids <- rownames(det)[apply(det, 1, max) >= 0.01]
+rm(ref, det); invisible(gc())
+
+# immediate-early and heat-shock genes (my selection, overlapping the
+# dissociation-induced set of van den Brink et al. 2017)
+stress_genes <- c("FOS", "FOSB", "FOSL1", "FOSL2", "JUN", "JUNB", "JUND", "EGR1", "EGR2",
+                  "EGR3", "ATF3", "IER2", "IER3", "IER5", "NR4A1", "NR4A2", "NR4A3",
+                  "DUSP1", "DUSP6", "ZFP36", "ZFP36L1", "KLF2", "KLF4", "KLF6", "CYR61",
+                  "CCN1", "CTGF", "CCN2", "SOCS3", "GADD45B", "PPP1R15A", "BTG2", "MYC",
+                  "HSPA1A", "HSPA1B", "HSPA6", "HSPA8", "HSPB1", "HSPH1", "DNAJB1",
+                  "DNAJA1", "HSP90AA1", "HSPE1", "HSPD1", "CEBPD", "MT1A", "MT2A")
+
+keep_ids <- setdiff(intersect(dge$genes$id, breast_ids),
+                    dge$genes$id[dge$genes$gene_name %in% stress_genes])
+c(genes = nrow(dge), not_in_breast_reference = sum(!dge$genes$id %in% breast_ids),
+  stress = sum(dge$genes$gene_name %in% stress_genes), kept = length(keep_ids))
+```
+
+## 2. Composition
+
+```{r composition}
+clr   <- function(m) { l <- log(m); l - rowMeans(l) }
+logit <- function(p) log(p / (1 - p))
+
+frac_matrix <- function(r) {
+  w <- frac |> filter(run == r) |>
+    pivot_wider(id_cols = sample_id, names_from = cell_type, values_from = fraction)
+  m <- as.matrix(w[, -1]); rownames(m) <- w$sample_id
+  m <- m[meta$sample_id, ]
+  m + min(m[m > 0]) / 2   # half the smallest non-zero fraction, so logs are defined
+}
+
+# NAT effect with age bracket as covariate and HC3 standard errors
+nat_effect <- function(y, keep = rep(TRUE, nrow(meta))) {
+  dat <- droplevels(meta[keep, ]); dat$y <- y[keep]   # unused age levels would break HC3
+  f  <- lm(y ~ group + age_bracket, data = dat)
+  v  <- vcovHC(f, type = "HC3")
+  ct <- coeftest(f, vcov. = v)["groupNAT", ]
+  ci <- coefci(f, vcov. = v)["groupNAT", ]
+  c(estimate = ct[["Estimate"]], lo = ci[[1]], hi = ci[[2]], p = ct[["Pr(>|t|)"]])
+}
+
+refs <- c(HBCA = "hbca_markers", KTB = "ktb_markers", GTEx = "gtex_markers")
+
+comp <- bind_rows(lapply(names(refs), function(ref) {
+  m   <- frac_matrix(refs[[ref]])
+  cl  <- clr(m)
+  epi <- m[, "LumHR"] + m[, "LumSec"] + m[, "Basal"]
+  ys  <- c(lapply(setNames(colnames(cl), colnames(cl)), function(ct) cl[, ct]),
+           list("Epithelium (all)" = logit(epi / rowSums(m)),
+                "LumHR share of epithelium" = logit(m[, "LumHR"] / epi)))
+  out <- as.data.frame(do.call(rbind, lapply(ys, nat_effect)))
+  out$feature <- names(ys); out$reference <- ref
+  out
+})) |>
+  group_by(reference) |>
+  mutate(fdr = p.adjust(p, "BH")) |>
+  ungroup()
+
+write.csv(comp, here("results/tables/06_composition_effects.csv"), row.names = FALSE)
+comp |> filter(reference == "HBCA") |> mutate(across(where(is.numeric), ~ signif(.x, 3)))
+```
+
+## 3. Bulk differential expression with and without composition
+
+Main reference HBCA. One log-ratio column is dropped, because the centred log-ratios sum to zero.
+
+```{r de}
+d <- dge[dge$genes$id %in% keep_ids, meta$sample_id]
+d <- d[filterByExpr(d, group = meta$group), , keep.lib.sizes = FALSE]
+d <- normLibSizes(d)
+
+cl_hbca <- clr(frac_matrix("hbca_markers"))
+X_raw <- model.matrix(~ group + age_bracket, data = meta)
+X_adj <- cbind(X_raw, cl_hbca[, setdiff(colnames(cl_hbca), "T cell")])
+colnames(X_adj) <- make.names(colnames(X_adj))
+
+de_table <- function(X) {
+  fit <- voomLmFit(d, X, sample.weights = TRUE)
+  tr  <- treat(fit, lfc = log2(1.5), robust = TRUE)   # tests |fold change| > 1.5
+  topTreat(tr, coef = "groupNAT", number = Inf, sort.by = "none")
+}
+raw <- de_table(X_raw)
+adj <- de_table(X_adj)
+
+de <- data.frame(gene = d$genes$gene_name, id = d$genes$id,
+                 logFC_raw = raw$logFC, fdr_raw = raw$adj.P.Val,
+                 logFC_adj = adj$logFC, fdr_adj = adj$adj.P.Val) |>
+  mutate(sig_raw = fdr_raw < 0.05, sig_adj = fdr_adj < 0.05,
+         class = case_when(
+           sig_raw & !sig_adj & abs(logFC_adj) < 0.5 * abs(logFC_raw) ~ "Explained by composition",
+           sig_raw & sig_adj & sign(logFC_raw) == sign(logFC_adj)     ~ "Persists after adjustment",
+           !sig_raw & sig_adj                                          ~ "Only after adjustment",
+           sig_raw                                                     ~ "Changed, not resolved",
+           TRUE                                                        ~ "Not different"))
+write.csv(de, here("results/tables/06_de_raw_adjusted.csv"), row.names = FALSE)
+
+raw_classes <- c("Explained by composition", "Persists after adjustment", "Changed, not resolved")
+de_summary <- count(de, class) |>
+  mutate(pct_of_raw_DE = ifelse(class %in% raw_classes, round(100 * n / sum(de$sig_raw), 1), NA))
+write.csv(de_summary, here("results/tables/06_de_summary.csv"), row.names = FALSE)
+de_summary
+
+# median ratio of adjusted to unadjusted fold change among genes different before adjustment
+# (1 = composition removes nothing, 0 = composition removes everything)
+shrink <- median(abs(de$logFC_adj[de$sig_raw]) / abs(de$logFC_raw[de$sig_raw]))
+round(shrink, 2)
+```
+
+## 4. Deconvolution of paired TCGA tumours and NAT
+
+Same reference build as the HBCA all-genes run of notebook 05 (same seed, 1,000 cells per cell type). Saved after the first run and skipped afterwards.
+
+```{r pair_deconvolution}
+pair <- info |>
+  filter(paired, group %in% c("NAT", "Tumour")) |>
+  mutate(group = droplevels(group))
+table(pair$group)
+
+z_pair_file <- here("data/processed/06_Z_pair.rds")
+if (!file.exists(z_pair_file)) {
+  mix <- t(dge$counts[, pair$sample_id])          # samples x genes, raw counts
+  colnames(mix) <- dge$genes$id
+
+  sce <- readRDS(here("data/processed/04_ref_hbca_snrna.rds"))
+  set.seed(1)
+  idx <- unlist(lapply(split(seq_len(ncol(sce)), sce$cell_type), function(i)
+    if (length(i) > 1000) sample(i, 1000) else i))
+  sce   <- sce[intersect(rownames(sce), colnames(mix)), idx]
+  type  <- sce$cell_type
+  state <- sce$cell_state
+  sc    <- as.matrix(t(counts(sce)))
+  rm(sce); invisible(gc())
+
+  sc <- cleanup.genes(input = sc, input.type = "count.matrix", species = "hs",
+                      gene.group = c("Rb", "Mrp", "other_Rb", "chrM", "MALAT1", "chrY"),
+                      exp.cells = 5)
+  prism <- new.prism(reference = sc, mixture = mix, input.type = "count.matrix",
+                     cell.type.labels = type, cell.state.labels = state,
+                     key = NULL, outlier.cut = 0.01, outlier.fraction = 0.1)
+  rm(sc, mix); invisible(gc())
+  res <- InstaPrism(input_type = "prism", prismObj = prism, n.core = 1)
+  saveRDS(get_Z_array(res), z_pair_file)
+  rm(prism, res); invisible(gc())
+}
+```
+
+## 5. Cell-type-specific tumour programmes
+
+For each cell type: paired comparison of tumour and NAT (patient as block), fold change above 2 at FDR 0.05, artefact genes removed, genes correlated with proliferation across the 794 ER+ tumours removed (Spearman ρ of 0.3 or more), top 200 up and top 200 down by fold change. Samples where the cell type is nearly absent (below 5% of its median library) are dropped together with their pair. voom precision weights are used without sample quality weights, because Z counts are model estimates rather than sequenced libraries.
+
+```{r programmes}
+# proliferation link of each gene across ER+ tumours
+lc_tum <- bulk$logcpm[ok, info$sample_id[info$group == "Tumour"]]
+prolif_genes <- c("ANLN", "BIRC5", "CCNB1", "CCNE1", "CDC20", "CDC6", "NUF2", "CENPF",
+                  "CEP55", "EXO1", "KIF2C", "MELK", "MKI67", "ORC6", "PTTG1", "RRM2",
+                  "TYMS", "UBE2C", "UBE2T")
+prolif <- colMeans(t(scale(t(lc_tum)))[dge$genes$gene_name %in% prolif_genes, ])
+rk <- t(apply(lc_tum, 1, rank))
+prolif_rho <- setNames(as.vector(cor(t(rk), rank(prolif))), dge$genes$id)
+rm(lc_tum, rk); invisible(gc())
+
+Zp <- readRDS(z_pair_file)   # samples x genes x cell types
+programme <- function(ct) {
+  counts_ct <- t(Zp[pair$sample_id, , ct])
+  counts_ct <- counts_ct[rownames(counts_ct) %in% keep_ids, ]
+  # a cell type can be almost absent from some samples (for example adipocytes in tumours).
+  # Keep samples with at least 5% of the median library of that cell type, and only
+  # patients who still have both their tumour and NAT sample
+  lib  <- colSums(counts_ct)
+  ok_s <- lib > 0.05 * median(lib)
+  both <- names(which(table(pair$donor_id[ok_s]) == 2))
+  ok_s <- ok_s & pair$donor_id %in% both
+  message(ct, ": ", length(both), " complete pairs")
+  if (length(both) < 10) return(NULL)
+
+  pr <- pair[ok_s, ]
+  y  <- DGEList(counts_ct[, ok_s])
+  y  <- y[filterByExpr(y, group = pr$group), , keep.lib.sizes = FALSE]
+  if (nrow(y) < 100) return(NULL)
+  y  <- normLibSizes(y)
+  # no sample quality weights here: Z counts are model estimates, not sequenced libraries,
+  # and the weight estimation fails on them (NaN or extreme weights)
+  fit <- tryCatch(voomLmFit(y, model.matrix(~ donor_id + group, data = pr)),
+                  error = function(e) { message(ct, " skipped: ", conditionMessage(e)); NULL })
+  if (is.null(fit)) return(NULL)
+  tt  <- topTreat(treat(fit, lfc = 1, robust = TRUE), coef = "groupTumour", number = Inf)
+  tt$id <- rownames(tt)
+  tt |>
+    filter(adj.P.Val < 0.05, !is.na(prolif_rho[id]), prolif_rho[id] < 0.3) |>
+    mutate(direction = ifelse(logFC > 0, "up", "down")) |>
+    group_by(direction) |>
+    slice_max(abs(logFC), n = 200) |>
+    ungroup() |>
+    transmute(cell_type = ct, id, gene_name = symbol[id], logFC, adj.P.Val, direction)
+}
+prog <- bind_rows(lapply(dimnames(Zp)[[3]], programme))
+rm(Zp); invisible(gc())
+
+write.csv(prog, here("results/tables/06_celltype_programmes.csv"), row.names = FALSE)
+count(prog, cell_type, direction) |> pivot_wider(names_from = direction, values_from = n)
+
+# leading genes of the LumHR programme
+prog |> filter(cell_type == "LumHR") |> group_by(direction) |>
+  slice_max(abs(logFC), n = 15) |> summarise(genes = paste(gene_name, collapse = ", "))
+```
+
+## 6. Programme scores in healthy and NAT
+
+Each cell type is scored with its own programme. Genes are scaled across all samples, and the score is the mean of the up genes minus the mean of the down genes. A higher score means that cell type looks more like its counterpart inside the tumour.
+
+```{r scores}
+Z <- readRDS(here("data/processed/05_Z_hbca.rds"))   # samples x genes x cell types
+
+score_type <- function(ct) {
+  up_all <- prog$id[prog$cell_type == ct & prog$direction == "up"]
+  dn_all <- prog$id[prog$cell_type == ct & prog$direction == "down"]
+  y <- DGEList(t(Z[meta$sample_id, , ct]))
+  y <- y[filterByExpr(y, group = meta$group), , keep.lib.sizes = FALSE]
+  y <- normLibSizes(y)
+  z <- t(scale(t(cpm(y, log = TRUE, prior.count = 2))))
+  up <- intersect(rownames(z), up_all)
+  dn <- intersect(rownames(z), dn_all)
+  if (length(up) + length(dn) < 10) return(NULL)
+  s_up <- if (length(up)) colMeans(z[up, , drop = FALSE]) else 0
+  s_dn <- if (length(dn)) colMeans(z[dn, , drop = FALSE]) else 0
+  data.frame(sample_id = colnames(z), cell_type = ct, score = s_up - s_dn,
+             n_up = length(up), n_down = length(dn))
+}
+scores <- bind_rows(lapply(dimnames(Z)[[3]], score_type)) |>
+  left_join(select(meta, sample_id, group), by = "sample_id") |>
+  left_join(select(flags, sample_id, proliferation, tumour_likeness), by = "sample_id")
+rm(Z); invisible(gc())
+
+nat  <- meta$group == "NAT"
+gtex <- meta$source == "GTEx"
+tl   <- flags$tumour_likeness[match(meta$sample_id, flags$sample_id)]
+top_q   <- nat & !is.na(tl) & tl > quantile(tl[nat], 0.75, na.rm = TRUE)
+drop_e9 <- meta$donor_id == "TCGA-E9-A1N5"
+
+spear <- function(a, b) {
+  r <- cor.test(a, b, method = "spearman", exact = FALSE)
+  c(rho = unname(r$estimate), p = r$p.value)
+}
+
+score_effects <- bind_rows(lapply(split(scores, scores$cell_type), function(s) {
+  s <- s[match(meta$sample_id, s$sample_id), ]
+  all  <- nat_effect(s$score)
+  topq <- nat_effect(s$score, !top_q)
+  grad <- spear(s$score[nat], tl[nat])
+  isch <- spear(s$score[gtex], meta$ischaemic_min[gtex])
+  data.frame(cell_type = s$cell_type[1], n_up = s$n_up[1], n_down = s$n_down[1],
+             estimate = all[["estimate"]], lo = all[["lo"]], hi = all[["hi"]], p = all[["p"]],
+             estimate_without_topq = topq[["estimate"]], p_without_topq = topq[["p"]],
+             nat_rho_tumour_likeness = grad[["rho"]], nat_p_tumour_likeness = grad[["p"]],
+             gtex_rho_ischaemic = isch[["rho"]], gtex_p_ischaemic = isch[["p"]])
+})) |>
+  mutate(fdr = p.adjust(p, "BH"), fdr_without_topq = p.adjust(p_without_topq, "BH"))
+
+write.csv(scores, here("results/tables/06_programme_scores.csv"), row.names = FALSE)
+write.csv(score_effects, here("results/tables/06_programme_effects.csv"), row.names = FALSE)
+score_effects |>
+  select(cell_type, n_up, n_down, estimate, p, fdr, estimate_without_topq, fdr_without_topq,
+         nat_rho_tumour_likeness, gtex_rho_ischaemic) |>
+  mutate(across(where(is.numeric), ~ signif(.x, 3)))
+```
+
+## 7. LumHR sensitivity
+
+```{r sensitivity}
+lumhr <- scores |> filter(cell_type == "LumHR")
+lumhr <- lumhr[match(meta$sample_id, lumhr$sample_id), ]
+lumhr$fraction <- frac_matrix("hbca_markers")[, "LumHR"]
+
+sens <- rbind(
+  "LumHR score, all samples"                      = nat_effect(lumhr$score),
+  "LumHR score, without TCGA-E9-A1N5"             = nat_effect(lumhr$score, !drop_e9),
+  "LumHR score, without top-quarter NAT"          = nat_effect(lumhr$score, !top_q),
+  "LumHR fraction (clr), without top-quarter NAT" = nat_effect(cl_hbca[, "LumHR"], !top_q)
+)
+assoc <- rbind(
+  "NAT: LumHR score vs tumour-likeness"    = spear(lumhr$score[nat], lumhr$tumour_likeness[nat]),
+  "NAT: LumHR score vs proliferation"      = spear(lumhr$score[nat], lumhr$proliferation[nat]),
+  "NAT: LumHR fraction vs tumour-likeness" = spear(lumhr$fraction[nat], lumhr$tumour_likeness[nat]),
+  "GTEx: LumHR score vs ischaemic time"    = spear(lumhr$score[gtex], meta$ischaemic_min[gtex]),
+  "GTEx: LumHR fraction vs ischaemic time" = spear(lumhr$fraction[gtex], meta$ischaemic_min[gtex])
+)
+write.csv(sens,  here("results/tables/06_sensitivity_effects.csv"))
+write.csv(assoc, here("results/tables/06_sensitivity_associations.csv"))
+signif(sens, 3)
+signif(assoc, 3)
+```
+
+## 8. Figure 1C and 1D
+
+The programme scores (sections 5 to 7) stay in the tables and are not drawn.
+
+```{r figure, fig.width = 13, fig.height = 5.5}
+feat_order <- c(type_order, "Epithelium (all)", "LumHR share of epithelium")
+
+pC <- comp |>
+  mutate(feature = factor(feature, levels = rev(feat_order)),
+         reference = factor(reference, levels = names(ref_cols))) |>
+  ggplot(aes(estimate, feature, colour = reference)) +
+  geom_vline(xintercept = 0, linewidth = 0.3, colour = "grey50") +
+  geom_pointrange(aes(xmin = lo, xmax = hi), size = 0.25,
+                  position = position_dodge(width = 0.6)) +
+  scale_colour_manual(values = ref_cols, name = "Reference") +
+  labs(x = "NAT minus healthy (log-ratio, 95% CI)", y = NULL, title = "C  Composition") +
+  theme_classic(base_size = 10) + theme(legend.position = "top")
+
+de_cols <- c("Explained by composition" = "#4C9A7A", "Persists after adjustment" = "#B5455B",
+             "Only after adjustment" = "#E0A458", "Changed, not resolved" = "#8C8C8C",
+             "Not different" = "grey85")
+pD <- de |>
+  arrange(desc(class == "Not different")) |>   # grey points drawn first
+  ggplot(aes(logFC_raw, logFC_adj, colour = class)) +
+  geom_abline(linewidth = 0.3, linetype = "dashed") +
+  geom_hline(yintercept = 0, linewidth = 0.2, colour = "grey60") +
+  geom_vline(xintercept = 0, linewidth = 0.2, colour = "grey60") +
+  geom_point(size = 0.4, alpha = 0.6) +
+  annotate("text", x = -Inf, y = Inf, hjust = -0.1, vjust = 1.5, size = 3,
+           label = paste0("median shrinkage ratio = ", round(shrink, 2))) +
+  scale_colour_manual(values = de_cols, name = NULL) +
+  guides(colour = guide_legend(override.aes = list(size = 2, alpha = 1), ncol = 2)) +
+  labs(x = expression(log[2]~"fold change, NAT/healthy, unadjusted"),
+       y = expression(log[2]~"fold change, adjusted for composition"),
+       title = "D  Bulk differences before and after composition adjustment") +
+  theme_classic(base_size = 10) + theme(legend.position = "top")
+
+p <- (pC | pD) + plot_layout(widths = c(1.2, 1))
+p
+ggsave(here("figures/Fig1_bulk_decomposition/Fig1CD_decomposition.pdf"), p,
+       width = 13, height = 5.5, device = cairo_pdf)
+ggsave(here("figures/Fig1_bulk_decomposition/Fig1CD_decomposition.png"), p,
+       width = 13, height = 5.5, dpi = 600)
+```
+
+## 9. Figure 1, all panels
+
+Panel A is a study-design flow chart drawn here from text, boxes and arrows. Panel B is the ggplot object saved by notebook 05. The assembled figure is drawn at BJC full-page width (183 mm), with the smallest text at 7 pt.
+
+```{r figure1-all, fig.width = 7.2, fig.height = 9.6}
+# Panel A: study design
+txt  <- 8 / .pt; small <- 7 / .pt
+lab_cols <- c(state = "#B5590F", content = "#2E6B4F", sentinel = "#B22222")
+cols <- c(0.165, 0.5, 0.835); w <- 0.31; hb <- 0.135
+rows <- c(data = 0.815, method = 0.615, output = 0.415)
+
+boxes <- expand.grid(x = cols, y = rows) |>
+  mutate(fill = ifelse(y == rows["output"], "white", "grey95"))
+hyp <- data.frame(x = c(cols[1], mean(cols[2:3])), w = c(w, cols[3] - cols[2] + w))
+
+box_text <- data.frame(
+  x = rep(cols, each = 3), y = rep(rows, 3),
+  label = c("GTEx healthy breast (n = 174)\nTCGA NAT, ER+ (n = 77)",
+            "Deconvolution with three\nsingle-nucleus references",
+            "LumHR share of\nthe epithelium",
+            "ER+ tumours, Pal cohort (4)\nand Wu cohort (2 patients)",
+            "inferCNV on cells with\nat least 1,000 genes",
+            "Copy-number-normal LumHR\ncells against healthy LumHR",
+            "TCGA NAT and GTEx healthy\nbulk RNA-seq",
+            NA,
+            "LumHR state per unit\nof LumHR content"))
+
+gene_lines <- data.frame(
+  x = cols[3], y = rows["method"] + c(0.042, 0, -0.042), colour = names(lab_cols),
+  label = c("'State: '*italic(ESR1)*', '*italic(PGR)*', '*italic(TMEM26)",
+            "'divided by content: '*italic(ANKRD30A)*', '*italic(LYPD6B)*', '*italic(STC2)",
+            "'Contamination sentinel: '*italic(TFF1)"))
+
+dots <- data.frame(
+  x = c(0.0 + 0.125 + 0:5 * 0.022, 0.0 + 0.125 + 0:5 * 0.022,
+        0.355 + 0.26 + 0:3 * 0.022, 0.355 + 0.26 + 0:3 * 0.022),
+  y = c(rep(0.13, 6), rep(0.075, 6), rep(0.13, 4), rep(0.075, 4)),
+  fill = c(rep("#7F93A8", 2), rep("white", 4), rep("#7F93A8", 4), rep("white", 2),
+           rep("#D3DBE4", 4), rep("#2C4A69", 4)))
+
+pA <- ggplot() +
+  geom_rect(data = boxes, aes(xmin = x - w / 2, xmax = x + w / 2, ymin = y - hb / 2, ymax = y + hb / 2, fill = I(fill)),
+            colour = "grey30", linewidth = 0.3) +
+  geom_rect(data = hyp, aes(xmin = x - w / 2, xmax = x + w / 2, ymin = 0.04, ymax = 0.23),
+            fill = "white", colour = "black", linewidth = 0.45) +
+  annotate("segment", x = rep(cols, 3), xend = rep(cols, 3),
+           y = c(rep(rows["data"] - hb / 2, 3), rep(rows["method"] - hb / 2, 3), rep(rows["output"] - hb / 2, 3)),
+           yend = c(rep(rows["method"] + hb / 2, 3), rep(rows["output"] + hb / 2, 3), rep(0.23, 3)),
+           linewidth = 0.3, colour = "grey30", arrow = arrow(length = unit(1.3, "mm"), type = "closed")) +
+  geom_text(data = filter(box_text, !is.na(label)), aes(x, y, label = label), size = txt, lineheight = 0.9) +
+  geom_text(data = gene_lines, aes(x, y, label = label, colour = I(lab_cols[colour])), size = small, parse = TRUE) +
+  annotate("text", x = cols - w / 2, y = 0.97, hjust = 0, size = txt, fontface = "bold",
+           label = c("1  Bulk composition", "2  Single cells in tumours", "3  Bulk state read-out")) +
+  annotate("text", x = c(0.022, 0.357), y = 0.195, hjust = 0, size = txt, fontface = "bold",
+           label = c("H1  More LumHR cells", "H2  LumHR cells near the tumour are hormone-high")) +
+  annotate("text", x = c(0.022, 0.022, 0.357, 0.357), y = c(0.13, 0.075, 0.13, 0.075), hjust = 0, size = small,
+           colour = group_cols[c("Healthy", "NAT", "Healthy", "NAT")],
+           label = c("healthy", "NAT", "healthy LumHR", "LumHR near the tumour")) +
+  geom_point(data = dots, aes(x, y, fill = I(fill)), shape = 21, size = 2.2, stroke = 0.3, colour = "grey30") +
+  annotate("text", x = 0.72, y = 0.1025, hjust = 0, size = small, parse = TRUE,
+           label = "atop('same number of cells,', more~italic(ESR1)~and~italic(PGR)~'in each')") +
+  coord_cartesian(xlim = c(0, 1), ylim = c(0.02, 1), expand = FALSE) +
+  labs(title = "A  Study design") +
+  theme_void(base_size = 8) + theme(plot.title = element_text(size = 9))
+
+# Panels B to D, restyled for print at 183 mm
+pB <- readRDS(here("results/figure_objects/Fig1B_fractions.rds"))
+print_theme <- theme(text = element_text(size = 7), axis.text = element_text(size = 7),
+                     legend.text = element_text(size = 7), plot.title = element_text(size = 9))
+fig1 <- pA / (pB + print_theme) / ((pC | pD) & print_theme) +
+  plot_layout(heights = c(1, 0.9, 1.2))
+fig1
+ggsave(here("figures/Fig1_bulk_decomposition/Figure1.pdf"), fig1, width = 7.2, height = 9.6, device = cairo_pdf)
+ggsave(here("figures/Fig1_bulk_decomposition/Figure1.tiff"), fig1, width = 7.2, height = 9.6, dpi = 600, compression = "lzw")
+```
+
+## 10. Session
+
+```{r session}
+sessionInfo()
+```
